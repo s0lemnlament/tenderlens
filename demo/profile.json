@@ -1,0 +1,11 @@
+{
+  "name": "Aster Fleet Services Ltd",
+  "documents": ["Certificate of incorporation", "Public liability insurance certificate"],
+  "certifications": ["ISO 9001"],
+  "capabilities": ["24/7 roadside support", "Vehicle diagnostics"],
+  "metrics": {
+    "annual_turnover_eur": "1380000",
+    "years_in_business": "5",
+    "liability_insurance_eur": "1500000"
+  }
+}
