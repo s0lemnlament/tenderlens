@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>TenderLens | Eligibility review</title>
+  <style>
+    :root { --ink:#1e2926; --muted:#60706b; --line:#dce4df; --paper:#f2f5f2; --accent:#216653; --red:#9e3e39; font-family: "Inter", system-ui, sans-serif; color:var(--ink); background:var(--paper); }
+    * { box-sizing:border-box; } body { margin:0; } header { background:#173a32; color:#fff; padding:24px max(24px,calc((100vw - 1180px)/2)); display:flex; align-items:center; justify-content:space-between; gap:20px; }
+    .brand { font-weight:740; font-size:22px; letter-spacing:-.7px; } header span { color:#bcd3ca; font-size:13px; }
+    main { max-width:1180px; margin:38px auto 70px; padding:0 24px; } h1 { font-size:35px; letter-spacing:-1.6px; margin:0 0 8px; line-height:1.15; } h2 { font-size:18px; margin:0 0 18px; } p { color:var(--muted); line-height:1.55; margin:8px 0 0; } .intro { max-width:720px; margin-bottom:28px; }
+    .workspace { display:grid; grid-template-columns: minmax(270px,335px) minmax(0,1fr); align-items:start; gap:24px; } .card { background:white; border:1px solid var(--line); border-radius:12px; padding:24px; box-shadow:0 2px 6px #173a3208; }
+    form { display:grid; gap:18px; } label { display:grid; gap:8px; font-size:13px; font-weight:650; } input, select { font:inherit; border:1px solid var(--line); border-radius:7px; padding:10px; min-width:0; color:var(--ink); background:white; width:100%; } input[type=file] { font-size:12px; } small { color:var(--muted); line-height:1.45; display:block; } button { cursor:pointer; padding:12px 16px; border:0; border-radius:7px; font-weight:700; font-size:14px; } button:disabled { opacity:.55; cursor:wait; } .primary { color:white; background:var(--accent); } .secondary { color:var(--accent); background:#e9f1ed; }
+    a { color:var(--accent); font-size:13px; font-weight:600; } .examples { display:flex; flex-wrap:wrap; gap:12px; } .separator { margin:23px 0 17px; border:0; border-top:1px solid var(--line); } #demo { width:100%; } #progress { min-height:20px; font-size:14px; margin:14px 0 0; } #progress.error { color:var(--red); }
+    .empty { text-align:center; padding:80px 24px; border:1px dashed #c3d4ca; background:#fafcfb; border-radius:12px; } .empty h2 { font-size:20px; margin-bottom:8px; } .empty p { margin:0 auto; max-width:420px; }
+    .report-head { display:flex; justify-content:space-between; align-items:start; gap:14px; margin-bottom:22px; } .report-head h2 { margin:8px 0 0; font-size:24px; } .tag { display:inline-block; font-size:12px; font-weight:700; color:#3e6457; border-radius:4px; background:#eef4f1; padding:5px 8px; } .decision { font-size:13px; font-weight:800; border-radius:6px; text-transform:uppercase; letter-spacing:.4px; padding:9px 11px; }
+    .blocked,.fail,.missing { background:#faeae7; color:#933b35; } .review { background:#fbf0d7; color:#825d1c; } .prequalified,.pass { background:#e5f3e8; color:#24613b; }
+    .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:0 0 24px; } .stat { border:1px solid var(--line); border-radius:8px; padding:12px; font-size:12px; color:var(--muted); } .stat strong { display:block; font-size:23px; color:var(--ink); margin-top:5px; }
+    .alert { padding:14px 16px; background:#fff4df; border-radius:8px; font-size:13px; line-height:1.45; margin-bottom:18px; } .alert:empty { display:none; } .list-section { margin:18px 0; } .list-section h3 { margin:0 0 8px; font-size:14px; } ul { margin:0; padding-left:22px; color:var(--muted); line-height:1.55; font-size:13px; } .finding { border-top:1px solid var(--line); padding:16px 0; } .finding-title { display:flex; justify-content:space-between; gap:12px; align-items:start; } .finding-title strong { font-size:14px; line-height:1.4; } .status { flex-shrink:0; padding:5px 8px; border-radius:5px; font-size:11px; font-weight:780; text-transform:uppercase; } .finding p { font-size:13px; line-height:1.4; } details { margin-top:11px; font-size:12px; color:var(--accent); } summary { cursor:pointer; font-weight:600; } blockquote { margin:9px 0 0; border-left:3px solid #b7cfc2; padding:5px 10px; color:var(--ink); background:#f6f9f7; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; } .report-actions { margin-top:18px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; } #report-id { overflow-wrap:anywhere; } [hidden] { display:none !important; }
+    @media (max-width:760px) { .workspace { grid-template-columns:1fr; } header { padding:18px 24px; } main { margin-top:25px; padding:0 16px; } .stats { grid-template-columns:repeat(2,1fr); } .card { padding:18px; } }
+  </style>
+</head>
+<body>
+  <header><div class="brand">TenderLens</div><span>Procurement / Eligibility review</span></header>
+  <main>
+    <div class="intro"><h1>Can we qualify for this tender?</h1><p>Review mandatory eligibility criteria against your company profile, identify gaps and trace each finding to the tender source.</p></div>
+    <div class="workspace">
+      <section class="card" aria-labelledby="input-title">
+        <h2 id="input-title">Review documents</h2>
+        <form id="upload-form">
+          <label>Tender documents <input type="file" name="documents" accept=".pdf,.docx,.txt,.md" multiple required><small>PDF, DOCX, TXT or Markdown. Up to 5 files, 10 MiB each.</small></label>
+          <label>Company profile <input type="file" name="profile" accept=".json,application/json" required></label>
+          <label>Extraction method <select name="mode"><option value="llm">LLM extraction</option><option value="demo">Labelled demo requirements</option></select><small>LLM mode sends tender text to the configured OpenAI model. Demo mode is local.</small></label>
+          <button type="submit" class="primary">Analyze tender</button>
+          <div class="examples"><a href="/api/profile-template">Get profile template</a><a href="/api/tender-example">Sample tender</a></div>
+        </form>
+        <hr class="separator">
+        <button id="demo" class="secondary">Run sample review</button>
+        <p id="progress" aria-live="polite"></p>
+      </section>
+      <section id="empty" class="empty"><h2>Your assessment will appear here</h2><p>Upload a tender and a company profile, or run the synthetic fleet-maintenance tender for a complete example.</p></section>
+      <section id="report" class="card" hidden aria-live="polite">
+        <div class="report-head"><div><span id="mode" class="tag"></span><h2 id="company"></h2></div><div id="decision" class="decision"></div></div>
+        <div class="stats" id="stats"></div>
+        <div class="alert" id="warnings"></div>
+        <div class="list-section" id="risks-section"><h3>Mandatory eligibility risks</h3><ul id="risks"></ul></div>
+        <div class="list-section" id="missing-section"><h3>Missing documents</h3><ul id="missing"></ul></div>
+        <h2>Requirement findings</h2><div id="findings"></div>
+        <div class="report-actions"><button id="download" class="secondary">Download JSON report</button><small id="report-id"></small></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    let lastReport = null;
+    function node(tag, value, className) { const result = document.createElement(tag); if (value != null) result.textContent = value; if (className) result.className = className; return result; }
+    function fillList(id, section, items) { $(section).hidden = items.length === 0; $(id).replaceChildren(...items.map(item => node('li', item))); }
+    function render(data) {
+      lastReport = data; const report = data.report;
+      $('empty').hidden = true; $('report').hidden = false;
+      $('company').textContent = report.company; $('mode').textContent = report.extraction_mode === 'demo' ? 'Local demonstration' : 'LLM extraction';
+      $('decision').textContent = report.decision; $('decision').className = 'decision ' + report.decision;
+      const stats = ['pass', 'fail', 'missing', 'review'].map(status => { const box = node('div', status[0].toUpperCase()+status.slice(1), 'stat'); box.append(node('strong', report.findings.filter(item => item.status === status).length)); return box; });
+      $('stats').replaceChildren(...stats); $('warnings').textContent = report.warnings.join(' ');
+      fillList('risks', 'risks-section', report.disqualification_risks); fillList('missing', 'missing-section', report.missing_documents);
+      $('findings').replaceChildren(...report.findings.map(item => {
+        const requirement = item.requirement, finding = node('article', null, 'finding'), title = node('div', null, 'finding-title');
+        title.append(node('strong', requirement.description), node('span', item.status, 'status ' + item.status)); finding.append(title);
+        finding.append(node('p', (requirement.mandatory ? 'Mandatory. ' : 'Preferred. ') + item.explanation));
+        if (item.profile_evidence) finding.append(node('p', 'Profile evidence: ' + item.profile_evidence));
+        const details = node('details'), source = requirement.source;
+        details.append(node('summary', source.filename + ' · page/section ' + source.page), node('blockquote', source.quote)); finding.append(details); return finding;
+      }));
+      $('report-id').textContent = data.report_id ? 'Saved report: ' + data.report_id : 'Report is not stored';
+    }
+    async function run(url, options) {
+      const buttons = [...document.querySelectorAll('button')]; buttons.forEach(button => button.disabled = true);
+      $('progress').textContent = 'Analyzing…'; $('progress').className = '';
+      try { const response = await fetch(url, options); const data = await response.json(); if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please review your uploads and try again.'); render(data); $('progress').textContent = 'Review complete.'; }
+      catch (error) { $('progress').textContent = error.message; $('progress').className = 'error'; }
+      finally { buttons.forEach(button => button.disabled = false); }
+    }
+    $('demo').addEventListener('click', () => run('/api/demo', {method:'POST'}));
+    $('upload-form').addEventListener('submit', event => { event.preventDefault(); run('/api/analyze', {method:'POST', body:new FormData(event.currentTarget)}); });
+    $('download').addEventListener('click', () => { if (!lastReport) return; const url = URL.createObjectURL(new Blob([JSON.stringify(lastReport, null, 2)], {type:'application/json'})); const link = node('a'); link.href = url; link.download = 'tender-review.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); });
+  </script>
+</body>
+</html>
