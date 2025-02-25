@@ -54,6 +54,7 @@
   <script>
     const $ = id => document.getElementById(id);
     let lastReport = null;
+    let sourceFiles = new Map();
     function node(tag, value, className) { const result = document.createElement(tag); if (value != null) result.textContent = value; if (className) result.className = className; return result; }
     function fillList(id, section, items) { $(section).hidden = items.length === 0; $(id).replaceChildren(...items.map(item => node('li', item))); }
     function render(data) {
@@ -70,19 +71,23 @@
         finding.append(node('p', (requirement.mandatory ? 'Mandatory. ' : 'Preferred. ') + item.explanation));
         if (item.profile_evidence) finding.append(node('p', 'Profile evidence: ' + item.profile_evidence));
         const details = node('details'), source = requirement.source;
-        details.append(node('summary', source.filename + ' · page/section ' + source.page), node('blockquote', source.quote)); finding.append(details); return finding;
+        details.append(node('summary', source.filename + ' · page/section ' + source.page), node('blockquote', source.quote));
+        const sourceUrl = sourceFiles.get(source.filename);
+        if (sourceUrl) { const link = node('a', 'Open source file'); link.href = sourceUrl + (source.filename.toLowerCase().endsWith('.pdf') ? '#page=' + source.page : ''); link.target = '_blank'; link.rel = 'noopener noreferrer'; details.append(link); }
+        finding.append(details); return finding;
       }));
       $('report-id').textContent = data.report_id ? 'Saved report: ' + data.report_id : 'Report is not stored';
     }
-    async function run(url, options) {
+    function releaseSources(sources) { for (const url of sources.values()) if (url.startsWith('blob:')) URL.revokeObjectURL(url); }
+    async function run(url, options, newSources) {
       const buttons = [...document.querySelectorAll('button')]; buttons.forEach(button => button.disabled = true);
       $('progress').textContent = 'Analyzing…'; $('progress').className = '';
-      try { const response = await fetch(url, options); const data = await response.json(); if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please review your uploads and try again.'); render(data); $('progress').textContent = 'Review complete.'; }
-      catch (error) { $('progress').textContent = error.message; $('progress').className = 'error'; }
+      try { const response = await fetch(url, options); const data = await response.json(); if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please review your uploads and try again.'); releaseSources(sourceFiles); sourceFiles = newSources; render(data); $('progress').textContent = 'Review complete.'; }
+      catch (error) { if (newSources !== sourceFiles) releaseSources(newSources); $('progress').textContent = error.message; $('progress').className = 'error'; }
       finally { buttons.forEach(button => button.disabled = false); }
     }
-    $('demo').addEventListener('click', () => run('/api/demo', {method:'POST'}));
-    $('upload-form').addEventListener('submit', event => { event.preventDefault(); run('/api/analyze', {method:'POST', body:new FormData(event.currentTarget)}); });
+    $('demo').addEventListener('click', () => run('/api/demo', {method:'POST'}, new Map([['tender.txt','/api/tender-example']])));
+    $('upload-form').addEventListener('submit', event => { event.preventDefault(); const form = new FormData(event.currentTarget), sources = new Map(); for (const file of form.getAll('documents')) { if (sources.has(file.name)) URL.revokeObjectURL(sources.get(file.name)); sources.set(file.name, URL.createObjectURL(file)); } run('/api/analyze', {method:'POST', body:form}, sources); });
     $('download').addEventListener('click', () => { if (!lastReport) return; const url = URL.createObjectURL(new Blob([JSON.stringify(lastReport, null, 2)], {type:'application/json'})); const link = node('a'); link.href = url; link.download = 'tender-review.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); });
   </script>
 </body>
