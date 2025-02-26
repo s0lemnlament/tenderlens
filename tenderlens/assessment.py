@@ -1,11 +1,13 @@
 from decimal import Decimal
 import re
+import unicodedata
 
 from .models import CompanyProfile, Finding, Report, Requirement, Status
 
 
 def normalized(value: str) -> str:
-    return re.sub(r"[^\w]+", " ", value.casefold()).strip()
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return re.sub(r"[^\w]+", " ", value).strip()
 
 
 def check(requirement: Requirement, profile: CompanyProfile) -> Finding:
