@@ -1,8 +1,13 @@
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
+import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+def has_evidence_key(value: str) -> bool:
+    return any(character.isalnum() for character in unicodedata.normalize("NFKC", value))
 
 
 class StrictModel(BaseModel):
@@ -28,7 +33,7 @@ class Requirement(StrictModel):
         if self.kind == "manual":
             if self.key is not None or self.minimum is not None:
                 raise ValueError("manual requirements cannot have a key or minimum")
-        elif not self.key:
+        elif not self.key or not has_evidence_key(self.key):
             raise ValueError("structured conditions need a key")
         if self.kind == "minimum":
             if self.minimum is None or not self.minimum.is_finite() or self.minimum < 0:
