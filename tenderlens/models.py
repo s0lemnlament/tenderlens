@@ -58,9 +58,9 @@ class CompanyProfile(StrictModel):
     def validate_values(self):
         if any(not value.is_finite() or value < 0 for value in self.metrics.values()):
             raise ValueError("profile metrics must be non-negative finite numbers")
-        for values in (self.documents, self.certifications, self.capabilities):
-            if any(not value.strip() for value in values):
-                raise ValueError("profile evidence cannot be blank")
+        for values in (self.documents, self.certifications, self.capabilities, self.metrics):
+            if any(not has_evidence_key(value) for value in values):
+                raise ValueError("profile evidence must contain an identifying character")
         return self
 
 
