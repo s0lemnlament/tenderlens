@@ -23,7 +23,7 @@ class Page:
 def read_document(filename: str, data: bytes) -> list[Page]:
     if not data or len(data) > MAX_FILE_BYTES:
         raise ValueError("document must contain 1 byte to 10 MiB")
-    filename = Path(filename).name
+    filename = Path(filename.replace("\\", "/")).name
     suffix = Path(filename).suffix.lower()
     try:
         if suffix == ".pdf":
