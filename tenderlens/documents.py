@@ -65,5 +65,15 @@ def _docx_text(data: bytes) -> str:
             raise ValueError("DOCX content exceeds the size limit")
         root = ElementTree.fromstring(archive.read(member))
     paragraphs = root.findall(".//w:p", WORD_NAMESPACE)
-    return "\n".join("".join(node.text or "" for node in paragraph.findall(".//w:t", WORD_NAMESPACE))
-                     for paragraph in paragraphs)
+    def paragraph_text(paragraph):
+        parts = []
+        for node in paragraph.iter():
+            if node.tag == f"{{{WORD_NAMESPACE['w']}}}t":
+                parts.append(node.text or "")
+            elif node.tag == f"{{{WORD_NAMESPACE['w']}}}tab":
+                parts.append("\t")
+            elif node.tag in {f"{{{WORD_NAMESPACE['w']}}}br", f"{{{WORD_NAMESPACE['w']}}}cr"}:
+                parts.append("\n")
+        return "".join(parts)
+
+    return "\n".join(paragraph_text(paragraph) for paragraph in paragraphs)
