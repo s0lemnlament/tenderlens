@@ -84,7 +84,7 @@ async def analyze_upload(
     pages = []
     filenames = set()
     for document in documents:
-        filename = Path(document.filename or "unknown").name
+        filename = Path((document.filename or "unknown").replace("\\", "/")).name
         if filename in filenames:
             raise HTTPException(422, "Tender filenames must be unique for source citations.")
         filenames.add(filename)
