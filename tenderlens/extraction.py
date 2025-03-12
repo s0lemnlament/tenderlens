@@ -24,7 +24,7 @@ def extract_demo(pages: list[Page]) -> tuple[list[Requirement], list[str]]:
         for line in page.text.splitlines():
             statement = re.sub(r"^\s*\d+[.)]\s*", "", line).strip()
             condition = re.fullmatch(r"(Required|Preferred) (document|certification|capability): (.+)", statement)
-            numeric = re.fullmatch(r"Minimum (\w+): (\d+(?:\.\d+)?)", statement)
+            numeric = re.fullmatch(r"Minimum ([\w-]+): (\d+(?:\.\d+)?)", statement)
             manual = re.fullmatch(r"Mandatory manual review: (.+)", statement)
             source = Source(filename=page.filename, page=page.number, quote=line.strip()) if statement else None
             if condition:
