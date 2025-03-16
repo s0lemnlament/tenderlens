@@ -26,7 +26,9 @@ def extract_demo(pages: list[Page]) -> tuple[list[Requirement], list[str]]:
             condition = re.fullmatch(r"(Required|Preferred) (document|certification|capability): (.+)", statement)
             numeric = re.fullmatch(r"Minimum ([\w-]+): (\d+(?:\.\d+)?)", statement)
             manual = re.fullmatch(r"Mandatory manual review: (.+)", statement)
-            source = Source(filename=page.filename, page=page.number, quote=line.strip()) if statement else None
+            if not (condition or numeric or manual):
+                continue
+            source = Source(filename=page.filename, page=page.number, quote=line.strip())
             if condition:
                 priority, kind, key = condition.groups()
                 requirements.append(Requirement(description=statement, mandatory=priority == "Required",
