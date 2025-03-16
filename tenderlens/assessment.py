@@ -43,8 +43,13 @@ def assess(requirements: list[Requirement], profile: CompanyProfile, mode: str,
     findings = [check(requirement, profile) for requirement in requirements]
     unresolved = [finding for finding in findings if finding.requirement.mandatory and finding.status != Status.PASS]
     blockers = [finding for finding in unresolved if finding.status in {Status.FAIL, Status.MISSING}]
-    missing = list(dict.fromkeys(finding.requirement.key for finding in unresolved
-                                if finding.requirement.kind == "document" and finding.status == Status.MISSING))
+    missing_by_key = {}
+    for finding in unresolved:
+        if finding.requirement.kind == "document" and finding.status == Status.MISSING:
+            key = finding.requirement.key
+            assert key is not None
+            missing_by_key.setdefault(normalized(key), key)
+    missing = list(missing_by_key.values())
     decision = "blocked" if blockers else "review" if unresolved or warnings or not requirements else "prequalified"
     return Report(company=profile.name, extraction_mode=mode, decision=decision, findings=findings,
                   missing_documents=missing, disqualification_risks=[
