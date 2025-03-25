@@ -3,13 +3,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ValidationError
 
 from .documents import MAX_FILE_BYTES, read_document
 from .extraction import ExtractionError
 from .models import CompanyProfile, Report
+from .reporting import findings_csv
 from .service import analyze
 from .storage import StorageError, load_report, save_report
 
@@ -107,3 +108,13 @@ def retrieve_report(report_id: UUID):
     if not report:
         raise HTTPException(404, "Report not found.")
     return report
+
+
+@app.get("/api/reports/{report_id}/findings.csv", response_class=Response)
+def export_findings(report_id: UUID):
+    report = retrieve_report(report_id)
+    return Response(
+        findings_csv(report),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="tender-{report_id}.csv"'},
+    )
