@@ -112,3 +112,20 @@ def test_blank_pdf_is_rejected_with_ocr_guidance():
     writer.write(document)
     with pytest.raises(ValueError, match="run OCR first"):
         read_document("scanned.pdf", document.getvalue())
+
+
+def test_unicode_evidence_and_duplicate_missing_documents():
+    first = requirement(kind="document", key="ＩＳＯ 9001", minimum=None)
+    second = requirement(kind="document", key="ISO 9001", minimum=None)
+    profile = CompanyProfile(name="Aster")
+    assert assess([first, second], profile, "llm", []).missing_documents == ["ＩＳＯ 9001"]
+    profile.documents.append("ISO 9001")
+    assert check(first, profile).status == Status.PASS
+
+
+@pytest.mark.parametrize("evidence", [{"documents": ["---"]}, {"metrics": {" ": "100"}}])
+def test_profile_requires_identifying_evidence(evidence):
+    with pytest.raises(ValidationError):
+        CompanyProfile(name="Aster", **evidence)
+    with pytest.raises(ValidationError):
+        requirement(kind="document", key="...", minimum=None)
