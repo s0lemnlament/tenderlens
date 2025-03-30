@@ -129,3 +129,16 @@ def test_profile_requires_identifying_evidence(evidence):
         CompanyProfile(name="Aster", **evidence)
     with pytest.raises(ValidationError):
         requirement(kind="document", key="...", minimum=None)
+
+
+def test_docx_manual_breaks_and_windows_filename():
+    document = io.BytesIO()
+    with ZipFile(document, "w") as archive:
+        archive.writestr("word/document.xml", b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>First</w:t><w:tab/><w:t>column</w:t><w:br/><w:t>Second</w:t></w:r></w:p></w:body></w:document>')
+    assert read_document(r"C:\tenders\review.docx", document.getvalue()) == [Page("review.docx", 1, "First\tcolumn\nSecond")]
+
+
+def test_demo_parses_hyphenated_metric_key():
+    profile = CompanyProfile(name="Aster", metrics={"years-in-business": 5})
+    report = analyze([Page("tender.txt", 1, "Minimum years-in-business: 3")], profile, "demo")
+    assert report.findings[0].status == Status.PASS
