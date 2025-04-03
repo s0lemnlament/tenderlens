@@ -102,3 +102,23 @@ def test_persisted_report_can_be_retrieved(client, monkeypatch):
 def test_static_dashboard_and_template(client):
     assert "TenderLens" in client.get("/").text
     assert client.get("/api/profile-template").json()["name"] == "Aster Fleet Services Ltd"
+
+
+def test_windows_upload_paths_cannot_duplicate_source_names(client):
+    result = client.post("/api/analyze", data={"mode": "demo"}, files=[
+        ("documents", (r"C:\tenders\same.txt", b"one")),
+        ("documents", ("same.txt", b"two")),
+        ("profile", ("profile.json", b'{"name":"Aster"}')),
+    ])
+    assert result.status_code == 422
+
+
+def test_csv_download_requires_existing_report(client, monkeypatch):
+    imported = client.post("/api/demo").json()["report"]
+    monkeypatch.setattr("tenderlens.app.load_report", lambda _: Report.model_validate(imported))
+    response = client.get(f"/api/reports/{uuid4()}/findings.csv")
+    assert response.status_code == 200
+    assert "attachment" in response.headers["content-disposition"]
+    assert "Tax clearance certificate" in response.text
+    monkeypatch.setattr("tenderlens.app.load_report", lambda _: None)
+    assert client.get(f"/api/reports/{uuid4()}/findings.csv").status_code == 404
