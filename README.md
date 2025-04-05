@@ -60,7 +60,7 @@ curl -s -X POST http://127.0.0.1:8000/api/analyze \
   -F 'mode=demo'
 ```
 
-For unlabelled documents, set `mode=llm`. The interactive API reference is available at <http://127.0.0.1:8000/docs>. When PostgreSQL is enabled, the response includes a `report_id` for `GET /api/reports/{report_id}`.
+For unlabelled documents, set `mode=llm`. The interactive API reference is available at <http://127.0.0.1:8000/docs>. When PostgreSQL is enabled, the response includes a `report_id` for `GET /api/reports/{report_id}`. Use `GET /api/reports/{report_id}/findings.csv` to download a spreadsheet-friendly checklist with evidence, page references and explanations.
 
 ## Architecture
 
