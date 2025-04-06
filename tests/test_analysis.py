@@ -142,3 +142,10 @@ def test_demo_parses_hyphenated_metric_key():
     profile = CompanyProfile(name="Aster", metrics={"years-in-business": 5})
     report = analyze([Page("tender.txt", 1, "Minimum years-in-business: 3")], profile, "demo")
     assert report.findings[0].status == Status.PASS
+
+
+def test_malformed_demo_label_requires_manual_review():
+    report = analyze([Page("tender.txt", 1, "Required document: ---")], CompanyProfile(name="Aster"), "demo")
+    assert report.decision == "review"
+    assert not report.findings
+    assert any("Unusable condition identifier" in warning for warning in report.warnings)

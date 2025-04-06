@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .documents import Page
-from .models import Extraction, Requirement, Source
+from .models import Extraction, Requirement, Source, has_evidence_key
 
 
 CHUNK_LIMIT = 12_000
@@ -20,6 +20,7 @@ class ExtractionError(Exception):
 
 def extract_demo(pages: list[Page]) -> tuple[list[Requirement], list[str]]:
     requirements = []
+    warnings = ["Demo extraction recognizes explicit, labelled requirements only. Review the source documents before submission."]
     for page in pages:
         for line in page.text.splitlines():
             statement = re.sub(r"^\s*\d+[.)]\s*", "", line).strip()
@@ -27,6 +28,10 @@ def extract_demo(pages: list[Page]) -> tuple[list[Requirement], list[str]]:
             numeric = re.fullmatch(r"Minimum ([\w-]+): (\d+(?:\.\d+)?)", statement)
             manual = re.fullmatch(r"Mandatory manual review: (.+)", statement)
             if not (condition or numeric or manual):
+                continue
+            key = condition.group(3) if condition else numeric.group(1) if numeric else None
+            if key is not None and not has_evidence_key(key):
+                warnings.append(f"Unusable condition identifier in {page.filename}, page {page.number}; review the source.")
                 continue
             source = Source(filename=page.filename, page=page.number, quote=line.strip())
             if condition:
@@ -40,7 +45,6 @@ def extract_demo(pages: list[Page]) -> tuple[list[Requirement], list[str]]:
             elif manual:
                 requirements.append(Requirement(description=manual.group(1), mandatory=True, kind="manual",
                                                 key=None, minimum=None, source=source))
-    warnings = ["Demo extraction recognizes explicit, labelled requirements only. Review the source documents before submission."]
     return requirements, warnings
 
 
