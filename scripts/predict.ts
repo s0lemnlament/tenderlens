@@ -1,6 +1,6 @@
 /**
  * Run all prediction agents on one question:
- *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD]
+ *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world]
  * Loads .env.local via node --env-file-if-exists; never prints secret values.
  */
 import { parseArgs } from "node:util";
@@ -15,6 +15,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     criteria: { type: "string" },
+    category: { type: "string" },
     deadline: { type: "string", default: DEFAULT_DEADLINE },
   },
 });
@@ -22,7 +23,7 @@ const { values, positionals } = parseArgs({
 const title = positionals.join(" ").trim();
 if (!title) {
   console.error(
-    'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD]',
+    'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world]',
   );
   process.exit(2);
 }
@@ -31,6 +32,7 @@ const question = QuestionSchema.safeParse({
   title,
   resolutionCriteria: values.criteria ?? `The answer to "${title}" is clearly yes by the deadline.`,
   deadline: values.deadline,
+  category: values.category,
 });
 if (!question.success) {
   console.error(`Invalid question: ${question.error.issues.map((i) => i.message).join("; ")}`);

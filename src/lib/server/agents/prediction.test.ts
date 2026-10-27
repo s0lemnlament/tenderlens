@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PERSONAS, PERSONA_IDS, resolveModel } from "./personas.ts";
 import {
   buildMessages,
+  CATEGORIES,
   MAX_CRITERIA_CHARS,
   MAX_EVIDENCE_CHARS,
   MAX_TITLE_CHARS,
@@ -234,5 +235,29 @@ describe("review fixes: untrusted input", () => {
     const [, user] = buildMessages(base, persona, now, "x".repeat(MAX_EVIDENCE_CHARS + 500));
     const inside = String(user.content).match(/<evidence>\n(x*)\n<\/evidence>/)?.[1] ?? "";
     expect(inside).toHaveLength(MAX_EVIDENCE_CHARS);
+  });
+});
+
+describe("question category", () => {
+  const base = {
+    title: "Will X happen?",
+    resolutionCriteria: "X happens.",
+    deadline: "2026-12-31",
+  };
+
+  it("accepts known categories, rejects unknown ones, and stays optional", () => {
+    for (const category of CATEGORIES) {
+      expect(QuestionSchema.safeParse({ ...base, category }).success).toBe(true);
+    }
+    expect(QuestionSchema.safeParse({ ...base, category: "astrology" }).success).toBe(false);
+    expect(QuestionSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("includes the category in the prompt only when set", () => {
+    const now = new Date("2026-10-27T12:00:00Z");
+    const [, withCat] = buildMessages({ ...base, category: "politics" }, PERSONAS.skeptic, now);
+    const [, without] = buildMessages(base, PERSONAS.skeptic, now);
+    expect(withCat.content).toMatch(/Category: politics/);
+    expect(without.content).not.toMatch(/Category:/);
   });
 });

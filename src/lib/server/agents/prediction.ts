@@ -12,7 +12,20 @@ export const MAX_CRITERIA_CHARS = 1_000;
 /** Research notes beyond this are truncated, so one bad dossier can't blow up token costs. */
 export const MAX_EVIDENCE_CHARS = 8_000;
 
+export const CATEGORIES = [
+  "politics",
+  "economy",
+  "sports",
+  "tech",
+  "games",
+  "culture",
+  "world",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
 export const QuestionSchema = z.object({
+  /** Topic, for filters and per-topic leaderboards. Optional until questions live in the DB. */
+  category: z.enum(CATEGORIES).optional(),
   title: z.string().trim().min(1).max(MAX_TITLE_CHARS),
   resolutionCriteria: z.string().trim().min(1).max(MAX_CRITERIA_CHARS),
   /** ISO date (YYYY-MM-DD) by which the question resolves. */
@@ -66,6 +79,7 @@ export function buildMessages(
         `Question: ${stripDelimiters(question.title)}`,
         `Resolves YES if: ${stripDelimiters(question.resolutionCriteria)}`,
         `Deadline: ${question.deadline}`,
+        ...(question.category ? [`Category: ${question.category}`] : []),
         "</question>",
         "",
         evidenceBlock,
