@@ -40,3 +40,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# private notes (kept locally, never published)
+AI_JOURNAL.md
+PLAN.md
+
+# personal Claude Code settings
+.claude/settings.local.json
