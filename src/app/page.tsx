@@ -1,69 +1,155 @@
-import Image from "next/image";
+import { PERSONA_IDS, PERSONAS, type PersonaId } from "../lib/server/agents/personas.ts";
+import {
+  createOpenRouterClient,
+  predict,
+  type PredictionResult,
+} from "../lib/server/agents/predict.ts";
+import { isFakeMode, type Question } from "../lib/server/agents/prediction.ts";
 
-export default function Home() {
+// Demo questions until questions live in the database.
+const QUESTIONS: Question[] = [
+  {
+    title: "Will Grand Theft Auto VI be released before January 1, 2027?",
+    resolutionCriteria: "Rockstar Games releases GTA VI to the public on any platform before 2027.",
+    deadline: "2026-12-31",
+    category: "games",
+  },
+  {
+    title: "Will the US Federal Reserve cut interest rates at its December 2026 meeting?",
+    resolutionCriteria:
+      "The FOMC lowers the target range for the federal funds rate at its December 2026 meeting.",
+    deadline: "2026-12-31",
+    category: "economy",
+  },
+  {
+    title: "Will OpenAI release a model named GPT-6 before January 1, 2027?",
+    resolutionCriteria:
+      "OpenAI makes a model officially named GPT-6 publicly available before 2027.",
+    deadline: "2026-12-31",
+    category: "tech",
+  },
+  {
+    title: "Will a European club win the 2026–27 UEFA Champions League?",
+    resolutionCriteria: "The 2026–27 UEFA Champions League final is won by a club from Europe.",
+    deadline: "2027-06-30",
+    category: "sports",
+  },
+];
+
+const PERSONA_STYLE: Record<PersonaId, { emoji: string; bar: string }> = {
+  "stats-nerd": { emoji: "📊", bar: "bg-sky-500" },
+  "hype-believer": { emoji: "🔥", bar: "bg-orange-500" },
+  skeptic: { emoji: "🧊", bar: "bg-violet-500" },
+};
+
+/**
+ * Live predictions cost money on every page load, so they run only locally with DEMO_LIVE=1.
+ * Everywhere else the page uses fake mode, whatever keys are set.
+ */
+function demoEnv(): Record<string, string | undefined> {
+  const live = process.env.NODE_ENV === "development" && process.env.DEMO_LIVE === "1";
+  return live ? process.env : { ...process.env, AGENTS_FAKE: "1" };
+}
+
+type Outcome = PredictionResult | { personaId: PersonaId; error: string };
+
+async function predictAll(question: Question): Promise<Outcome[]> {
+  const env = demoEnv();
+  const client = isFakeMode(env) ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
+  const settled = await Promise.allSettled(
+    PERSONA_IDS.map((id) => predict(question, id, { env, client })),
+  );
+  return settled.map((r, i) =>
+    r.status === "fulfilled"
+      ? r.value
+      : { personaId: PERSONA_IDS[i], error: "This agent could not answer right now." },
+  );
+}
+
+export default async function Home() {
+  const fake = isFakeMode(demoEnv());
+  const results = await Promise.all(QUESTIONS.map(predictAll));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:py-16">
+      <header className="mb-10">
+        <h1 className="text-4xl font-bold tracking-tight">Outpredict</h1>
+        <p className="mt-2 text-lg text-zinc-600 dark:text-zinc-400">
+          Can you out-predict the AI? Three AI forecasters, three different labs, one question.
+        </p>
+        {fake && (
+          <p className="mt-4 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            Demo mode: these are placeholder predictions. No AI model was called.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        )}
+      </header>
+
+      <div className="flex flex-col gap-6">
+        {QUESTIONS.map((q, qi) => {
+          const ok = results[qi].filter((r): r is PredictionResult => !("error" in r));
+          const consensus = ok.length
+            ? Math.round((ok.reduce((sum, r) => sum + r.probability, 0) / ok.length) * 100)
+            : null;
+          return (
+            <article
+              key={q.title}
+              className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide text-zinc-500">
+                <span className="rounded bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">
+                  {q.category}
+                </span>
+                <span>resolves by {q.deadline}</span>
+              </div>
+              <h2 className="text-lg font-semibold leading-snug">{q.title}</h2>
+              {consensus !== null && (
+                <p className="mt-1 text-sm text-zinc-500">
+                  AI consensus:{" "}
+                  <strong className="text-zinc-900 dark:text-zinc-100">{consensus}%</strong> chance
+                  of YES
+                </p>
+              )}
+
+              <ul className="mt-4 flex flex-col gap-4">
+                {results[qi].map((r) => {
+                  const persona = PERSONAS[r.personaId];
+                  const style = PERSONA_STYLE[r.personaId];
+                  if ("error" in r) {
+                    return (
+                      <li key={r.personaId} className="text-sm text-zinc-500">
+                        {style.emoji} {persona.name}: {r.error}
+                      </li>
+                    );
+                  }
+                  const pct = Math.round(r.probability * 100);
+                  return (
+                    <li key={r.personaId}>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium">
+                          {style.emoji} {persona.name}
+                          <span className="ml-2 text-xs font-normal text-zinc-500">
+                            {r.fake ? "demo" : r.model}
+                          </span>
+                        </span>
+                        <span className="font-mono text-lg font-semibold">{pct}%</span>
+                      </div>
+                      <div className="mt-1 h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800">
+                        <div
+                          className={`h-2 rounded-full ${style.bar}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+                        {r.reasoning}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+          );
+        })}
+      </div>
+    </main>
   );
 }
