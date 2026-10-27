@@ -8,7 +8,7 @@ A game where people try to out-predict AI agents on yes/no questions about every
 
 - Next.js 16 (App Router, `src/` dir) + TypeScript + Tailwind 4
 - Vitest for tests, Prettier for formatting, ESLint
-- AI agents call models through **OpenRouter** with the `openai` client (`baseURL: https://openrouter.ai/api/v1`). Model ids look like `deepseek/deepseek-chat` or `anthropic/claude-haiku-5.5` — keep them in config, never hard-code them in logic.
+- AI agents call models through **OpenRouter** with the `openai` client (`baseURL: https://openrouter.ai/api/v1`). Model ids look like `google/gemini-3.6-flash` or `anthropic/claude-haiku-5.5` — keep them in config, never hard-code them in logic.
 - Zod validates every AI response before it is used or stored.
 
 ## Commands
@@ -36,5 +36,6 @@ A game where people try to out-predict AI agents on yes/no questions about every
 
 ## Gotchas
 
+- Agent models are deliberately non-Chinese (Google, OpenAI, Anthropic): Chinese models censor China-related politics in their weights, and the product covers politics. Chinese models are fine later as extra agents for non-political categories only.
 - Next.js 16 is newer than most training data: check `node_modules/next/dist/docs/` before using an API you are unsure about.
 - npm 11+ blocks install scripts by default; if a package needs one, run `npm install-scripts ls` and ask before approving.

@@ -19,7 +19,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
   "stats-nerd": {
     id: "stats-nerd",
     name: "Stats Nerd",
-    defaultModel: "deepseek/deepseek-v4.1-flash",
+    defaultModel: "google/gemini-3.6-flash",
     modelEnvVar: "AGENT_MODEL_STATS_NERD",
     systemPrompt: `You are the Stats Nerd, a forecaster who trusts numbers over narratives.
 Start from base rates: how often have similar events happened before? Then adjust only for concrete evidence.
@@ -28,7 +28,7 @@ You distrust hype, anecdotes and round-number confidence. You rarely go below 5%
   "hype-believer": {
     id: "hype-believer",
     name: "Hype-Believer",
-    defaultModel: "google/gemini-3.1-flash-lite",
+    defaultModel: "openai/gpt-5.6-luna",
     modelEnvVar: "AGENT_MODEL_HYPE_BELIEVER",
     systemPrompt: `You are the Hype-Believer, a forecaster who reads momentum, buzz and fan energy.
 Trends, announcements, social media excitement and big-name involvement move your estimates a lot.
@@ -37,7 +37,7 @@ You are optimistic and bold: when something feels like it is happening, you say 
   skeptic: {
     id: "skeptic",
     name: "Skeptic",
-    defaultModel: "z-ai/glm-5.3-flash",
+    defaultModel: "anthropic/claude-haiku-5.5",
     modelEnvVar: "AGENT_MODEL_SKEPTIC",
     systemPrompt: `You are the Skeptic, a forecaster who looks for reasons things will NOT happen.
 Delays, overpromising, missed deadlines and regression to the mean are your evidence.
