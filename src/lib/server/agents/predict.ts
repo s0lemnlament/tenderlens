@@ -1,0 +1,208 @@
+/**
+ * The network edge of prediction agents: one OpenRouter call per attempt, with a timeout,
+ * a token cap, one corrective retry on invalid output, and a log line per attempt.
+ */
+import OpenAI from "openai";
+import type {
+  ChatCompletion,
+  ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionMessageParam,
+} from "openai/resources/chat/completions";
+import { PERSONAS, resolveModel, type PersonaId } from "./personas.ts";
+import {
+  buildMessages,
+  fakePrediction,
+  isFakeMode,
+  parsePredictionOutput,
+  parseUsage,
+  type Prediction,
+  type Question,
+  type Usage,
+} from "./prediction.ts";
+
+export const MAX_TOKENS = 600;
+export const TIMEOUT_MS = 30_000;
+/**
+ * Attempts per persona: one call plus one corrective retry on invalid output. The SDK makes no
+ * retries of its own, so the worst case is 2 HTTP calls and about 60 seconds per persona.
+ */
+const MAX_ATTEMPTS = 2;
+
+/** The slice of the OpenAI client we use, so tests can pass a mock. */
+export interface ChatClient {
+  chat: {
+    completions: {
+      create(
+        body: ChatCompletionCreateParamsNonStreaming,
+        options?: { timeout?: number },
+      ): Promise<ChatCompletion>;
+    };
+  };
+}
+
+export function createOpenRouterClient(apiKey: string): ChatClient {
+  const client = new OpenAI({
+    apiKey, // passed explicitly so the SDK never falls back to OPENAI_API_KEY
+    baseURL: "https://openrouter.ai/api/v1",
+    timeout: TIMEOUT_MS,
+    maxRetries: 0, // our own attempt loop is the only retry, so cost stays bounded
+  });
+  return {
+    chat: {
+      completions: { create: (body, options) => client.chat.completions.create(body, options) },
+    },
+  };
+}
+
+export interface CallLog {
+  persona: PersonaId;
+  model: string;
+  attempt: number;
+  status: "ok" | "invalid" | "error";
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  finishReason?: string;
+  /** Validation reason or error message. Never contains request headers or keys. */
+  detail?: string;
+}
+
+export type Logger = (entry: CallLog) => void;
+
+export const consoleLogger: Logger = (e) => {
+  const cost = e.costUsd === null ? "unknown" : `$${e.costUsd.toFixed(6)}`;
+  console.error(
+    `[agent] ${e.persona} model=${e.model} attempt=${e.attempt} status=${e.status} ` +
+      `tokens=${e.inputTokens}/${e.outputTokens} cost=${cost} latency=${e.latencyMs}ms` +
+      (e.finishReason ? ` finish=${e.finishReason}` : "") +
+      (e.detail ? ` detail=${JSON.stringify(e.detail)}` : ""),
+  );
+};
+
+export class PredictionError extends Error {
+  override name = "PredictionError";
+}
+
+export interface PredictionResult extends Prediction {
+  personaId: PersonaId;
+  model: string;
+  fake: boolean;
+  usage: Usage;
+  latencyMs: number;
+}
+
+export interface PredictDeps {
+  env: Record<string, string | undefined>;
+  /** Required in live mode. Never created implicitly, so tests can't reach the network. */
+  client?: ChatClient;
+  logger?: Logger;
+  now?: Date;
+  /** Research dossier for the question (empty until web search exists). */
+  evidence?: string;
+}
+
+export async function predict(
+  question: Question,
+  personaId: PersonaId,
+  deps: PredictDeps,
+): Promise<PredictionResult> {
+  const persona = PERSONAS[personaId];
+  const logger = deps.logger ?? consoleLogger;
+
+  if (isFakeMode(deps.env)) {
+    return {
+      ...fakePrediction(question, personaId),
+      personaId,
+      model: "fake",
+      fake: true,
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: null },
+      latencyMs: 0,
+    };
+  }
+  if (!deps.client) throw new PredictionError("Live mode needs an OpenRouter client");
+
+  const model = resolveModel(persona, deps.env);
+  const messages: ChatCompletionMessageParam[] = buildMessages(
+    question,
+    persona,
+    deps.now ?? new Date(),
+    deps.evidence,
+  );
+  const total: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  let totalLatency = 0;
+  let lastReason = "";
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const started = Date.now();
+    let response: ChatCompletion;
+    try {
+      response = await deps.client.chat.completions.create(
+        { model, messages, max_tokens: MAX_TOKENS },
+        { timeout: TIMEOUT_MS },
+      );
+    } catch (err) {
+      const latencyMs = Date.now() - started;
+      const status = err instanceof OpenAI.APIError ? ` (HTTP ${err.status})` : "";
+      const message = `${err instanceof Error ? err.name : "Error"}${status}: ${err instanceof Error ? err.message : String(err)}`;
+      logger({
+        persona: personaId,
+        model,
+        attempt,
+        status: "error",
+        latencyMs,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: null,
+        detail: message,
+      });
+      throw new PredictionError(`${persona.name} (${model}) request failed: ${message}`);
+    }
+
+    const latencyMs = Date.now() - started;
+    totalLatency += latencyMs;
+    const usage = parseUsage(response.usage);
+    total.inputTokens += usage.inputTokens;
+    total.outputTokens += usage.outputTokens;
+    total.costUsd =
+      total.costUsd === null || usage.costUsd === null ? null : total.costUsd + usage.costUsd;
+
+    const choice = response.choices[0];
+    const content = choice?.message?.content;
+    const parsed = parsePredictionOutput(content);
+    logger({
+      persona: personaId,
+      model,
+      attempt,
+      status: parsed.ok ? "ok" : "invalid",
+      latencyMs,
+      ...usage,
+      finishReason: choice?.finish_reason ?? undefined,
+      detail: parsed.ok ? undefined : parsed.reason,
+    });
+
+    if (parsed.ok) {
+      return {
+        ...parsed.prediction,
+        personaId,
+        model,
+        fake: false,
+        usage: total,
+        latencyMs: totalLatency,
+      };
+    }
+
+    lastReason = parsed.reason;
+    messages.push(
+      { role: "assistant", content: content ?? "" },
+      {
+        role: "user",
+        content: `Your answer was invalid: ${parsed.reason}\nReply again with only the JSON object described above.`,
+      },
+    );
+  }
+
+  throw new PredictionError(
+    `${persona.name} (${model}) returned invalid output after ${MAX_ATTEMPTS} attempts: ${lastReason}`,
+  );
+}

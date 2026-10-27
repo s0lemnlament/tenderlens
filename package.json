@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --write .",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "predict": "node --env-file-if-exists=.env.local scripts/predict.ts"
   },
   "dependencies": {
     "next": "16.4.3",
@@ -30,5 +31,6 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.0.5"
-  }
+  },
+  "type": "module"
 }
