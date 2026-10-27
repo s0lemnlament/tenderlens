@@ -1,0 +1,39 @@
+@AGENTS.md
+
+# Outpredict
+
+A game where people try to out-predict AI agents on yes/no questions about games, tech, movies and events. Product plan and goals: `PLAN.md`. Learning log: `AI_JOURNAL.md`.
+
+## Stack
+
+- Next.js 16 (App Router, `src/` dir) + TypeScript + Tailwind 4
+- Vitest for tests, Prettier for formatting, ESLint
+- AI agents call models through **OpenRouter** with the `openai` client (`baseURL: https://openrouter.ai/api/v1`). Model ids look like `deepseek/deepseek-chat` or `anthropic/claude-haiku-5.5` — keep them in config, never hard-code them in logic.
+- Zod validates every AI response before it is used or stored.
+
+## Commands
+
+- `npm run dev` — dev server on http://localhost:3000
+- `npm run check` — typecheck + lint + tests. Run before every commit.
+- `npm test` — Vitest
+- `npm run typecheck` — generates Next.js route types, then `tsc --noEmit`
+- `npm run format` — Prettier on everything
+
+## Workflow
+
+- For any feature bigger than one file, use `/feature` (plan → build → test → review → commit).
+- Work on a branch, never directly on `main`. Small commits, each one passing `npm run check`.
+- Hooks in `.claude/settings.json` format every edited file and run the typecheck before a turn ends. Don't fight them; fix the errors they report.
+
+## Rules
+
+- Secrets live in `.env.local` (git-ignored). Add every new variable to `.env.example` with an empty value. Never read, print or log secret values.
+- Server-only code (anything using API keys) stays in server components, route handlers or `src/lib/server/`. API keys must never reach the browser.
+- Every AI call sets `max_tokens`, has a timeout, and logs model, tokens and cost.
+- Tests never call real AI APIs; mock the client.
+- Probabilities are numbers from 0 to 1 in code and percentages only in the UI.
+
+## Gotchas
+
+- Next.js 16 is newer than most training data: check `node_modules/next/dist/docs/` before using an API you are unsure about.
+- npm 11+ blocks install scripts by default; if a package needs one, run `npm install-scripts ls` and ask before approving.
