@@ -2,7 +2,7 @@
 
 # Outpredict
 
-A game where people try to out-predict AI agents on yes/no questions about games, tech, movies and events. Product plan and goals: `PLAN.md`. Learning log: `AI_JOURNAL.md`.
+A game where people try to out-predict AI agents on yes/no questions about everything: politics, economy, sports, tech, games, culture and world events. Product plan and goals: `PLAN.md`. Learning log: `AI_JOURNAL.md`.
 
 ## Stack
 
