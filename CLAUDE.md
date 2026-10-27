@@ -21,6 +21,7 @@ A game where people try to out-predict AI agents on yes/no questions about every
 
 ## Workflow
 
+- Start of a session: read section "0. Статус" in `PLAN.md` (Russian) to see what is done and what is next. After finishing a feature, update that section.
 - For any feature bigger than one file, use `/feature` (plan → build → test → review → commit).
 - Work on a branch, never directly on `main`. Small commits, each one passing `npm run check`.
 - Hooks in `.claude/settings.json` format every edited file and run the typecheck before a turn ends. Don't fight them; fix the errors they report.
