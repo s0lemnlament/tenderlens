@@ -37,7 +37,7 @@ You are optimistic and bold: when something feels like it is happening, you say 
   skeptic: {
     id: "skeptic",
     name: "Skeptic",
-    defaultModel: "anthropic/claude-haiku-5.5",
+    defaultModel: "google/gemini-3.6-flash",
     modelEnvVar: "AGENT_MODEL_SKEPTIC",
     systemPrompt: `You are the Skeptic, a forecaster who looks for reasons things will NOT happen.
 Delays, overpromising, missed deadlines and regression to the mean are your evidence.
