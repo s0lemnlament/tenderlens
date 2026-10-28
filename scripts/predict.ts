@@ -1,7 +1,8 @@
 /**
  * Run all prediction agents on one question:
- *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research]
+ *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--save]
  * Researches the question once with web search, then runs the three forecasters on that dossier.
+ * --save (needs --category) writes the question, dossier and predictions to Supabase.
  * Loads .env.local via node --env-file-if-exists; never prints secret values.
  */
 import { parseArgs } from "node:util";
@@ -9,6 +10,14 @@ import { PERSONA_IDS, PERSONAS } from "../src/lib/server/agents/personas.ts";
 import { createOpenRouterClient, predict } from "../src/lib/server/agents/predict.ts";
 import { isFakeMode, QuestionSchema } from "../src/lib/server/agents/prediction.ts";
 import { research, type ResearchResult } from "../src/lib/server/agents/research.ts";
+import { isFakeRun, saveRun } from "../src/lib/server/db/repository.ts";
+import { canStoreFake } from "../src/lib/server/db/rows.ts";
+import {
+  createServerDb,
+  dbHost,
+  missingDbEnv,
+  supabaseRunStore,
+} from "../src/lib/server/db/supabase.ts";
 
 // Fixed default, not "today + N", so fake runs give the same output on any day.
 const DEFAULT_DEADLINE = "2026-12-31";
@@ -21,14 +30,16 @@ const { values, positionals } = parseArgs({
     category: { type: "string" },
     deadline: { type: "string", default: DEFAULT_DEADLINE },
     research: { type: "boolean", default: true },
+    save: { type: "boolean", default: false },
   },
 });
 
+const USAGE =
+  'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--save]\n--save needs --category.';
+
 const title = positionals.join(" ").trim();
-if (!title) {
-  console.error(
-    'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research]',
-  );
+if (!title || (values.save && !values.category)) {
+  console.error(USAGE);
   process.exit(2);
 }
 
@@ -50,6 +61,22 @@ const mode = !fake
   : env.AGENTS_FAKE === "1"
     ? "FAKE (AGENTS_FAKE=1)"
     : "FAKE (no OPENROUTER_API_KEY)";
+
+// Check the DB setup before any AI call, so a bad --save costs nothing.
+if (values.save) {
+  const missing = missingDbEnv(env);
+  if (missing.length) {
+    console.error(`Can't --save: ${missing.join(" / ")} not set (see .env.example).`);
+    process.exit(1);
+  }
+  if (fake && !canStoreFake(env)) {
+    console.error(
+      `Can't --save in fake mode to ${dbHost(env)}: fake results go only to a local Supabase.`,
+    );
+    process.exit(1);
+  }
+}
+
 const client = fake ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
 
 console.log(`Mode: ${mode}`);
@@ -98,6 +125,8 @@ const results = await Promise.allSettled(
   PERSONA_IDS.map((id) => predict(question.data, id, { env, client, evidence: dossier?.evidence })),
 );
 
+const succeeded = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+
 results.forEach((r, i) => {
   const persona = PERSONAS[PERSONA_IDS[i]];
   if (r.status === "rejected") {
@@ -120,4 +149,19 @@ results.forEach((r, i) => {
 });
 
 if (!fake) console.log(`Total cost: ${costKnown ? `$${totalCost.toFixed(5)}` : "unknown"}`);
+
+if (values.save) {
+  const run = { question: question.data, research: dossier, predictions: succeeded };
+  try {
+    const saved = await saveRun(supabaseRunStore(createServerDb(env)), run, env);
+    console.log(
+      `Saved to ${dbHost(env)}${isFakeRun(run) ? " (fake)" : ""}: question ${saved.questionId}` +
+        `${saved.questionCreated ? " (new)" : ""}, dossier ${saved.dossierId ?? "none"}, ` +
+        `${saved.predictionIds.length} predictions`,
+    );
+  } catch (err) {
+    failed++;
+    console.log(`✗ Save failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 process.exitCode = failed ? 1 : 0;
