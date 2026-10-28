@@ -20,7 +20,8 @@ import {
   type Usage,
 } from "./prediction.ts";
 
-export const MAX_TOKENS = 600;
+/** Thinking models (e.g. Gemini 3.6 Flash) spend part of this on hidden reasoning; 600 was too small. */
+export const MAX_TOKENS = 2_000;
 export const TIMEOUT_MS = 30_000;
 /**
  * Attempts per persona: one call plus one corrective retry on invalid output. The SDK makes no
