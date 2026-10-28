@@ -1,29 +1,33 @@
 /**
  * Run all prediction agents on one question:
- *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world]
+ *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research]
+ * Researches the question once with web search, then runs the three forecasters on that dossier.
  * Loads .env.local via node --env-file-if-exists; never prints secret values.
  */
 import { parseArgs } from "node:util";
 import { PERSONA_IDS, PERSONAS } from "../src/lib/server/agents/personas.ts";
 import { createOpenRouterClient, predict } from "../src/lib/server/agents/predict.ts";
 import { isFakeMode, QuestionSchema } from "../src/lib/server/agents/prediction.ts";
+import { research, type ResearchResult } from "../src/lib/server/agents/research.ts";
 
 // Fixed default, not "today + N", so fake runs give the same output on any day.
 const DEFAULT_DEADLINE = "2026-12-31";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
+  allowNegative: true,
   options: {
     criteria: { type: "string" },
     category: { type: "string" },
     deadline: { type: "string", default: DEFAULT_DEADLINE },
+    research: { type: "boolean", default: true },
   },
 });
 
 const title = positionals.join(" ").trim();
 if (!title) {
   console.error(
-    'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world]',
+    'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research]',
   );
   process.exit(2);
 }
@@ -51,13 +55,46 @@ const client = fake ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!
 console.log(`Mode: ${mode}`);
 console.log(`Question: ${question.data.title}  (deadline ${question.data.deadline})\n`);
 
-const results = await Promise.allSettled(
-  PERSONA_IDS.map((id) => predict(question.data, id, { env, client })),
-);
-
 let failed = 0;
 let totalCost = 0;
 let costKnown = true;
+
+let dossier: ResearchResult | undefined;
+if (values.research) {
+  try {
+    dossier = await research(question.data, { env, client });
+    if (dossier.usage.costUsd === null) costKnown = false;
+    else totalCost += dossier.usage.costUsd;
+    const cost = dossier.usage.costUsd === null ? "cost ?" : `$${dossier.usage.costUsd.toFixed(5)}`;
+    const searches = dossier.searches === undefined ? "" : `  ${dossier.searches} searches`;
+    console.log(`Research  ${dossier.model}  ${cost}${searches}  ${dossier.latencyMs}ms`);
+    console.log(`  ${dossier.dossier.summary}`);
+    for (const f of dossier.dossier.facts) {
+      console.log(`  - [${f.date ?? "date unknown"}] ${f.text}\n    ↳ ${f.url}`);
+    }
+    if (!dossier.fake && !dossier.citationsVerified) {
+      console.log(
+        "  ⚠ The search provider returned no citations, so fact URLs could not be verified.",
+      );
+    }
+    if (dossier.droppedFacts > 0) {
+      console.log(
+        `  (${dossier.droppedFacts} facts dropped: their URLs were not in the search results)`,
+      );
+    }
+    console.log();
+  } catch (err) {
+    failed++;
+    console.log(
+      `✗ Research failed, forecasting without it: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+  }
+}
+
+const results = await Promise.allSettled(
+  PERSONA_IDS.map((id) => predict(question.data, id, { env, client, evidence: dossier?.evidence })),
+);
+
 results.forEach((r, i) => {
   const persona = PERSONAS[PERSONA_IDS[i]];
   if (r.status === "rejected") {

@@ -11,6 +11,7 @@ import {
   isFakeMode,
   parsePredictionOutput,
   parseUsage,
+  stripDelimiters,
   type Question,
 } from "./prediction.ts";
 
@@ -259,5 +260,17 @@ describe("question category", () => {
     const [, without] = buildMessages(base, PERSONAS.skeptic, now);
     expect(withCat.content).toMatch(/Category: politics/);
     expect(without.content).not.toMatch(/Category:/);
+  });
+});
+
+describe("stripDelimiters", () => {
+  it("can't be bypassed with nested tags", () => {
+    for (const attack of [
+      "<</evidence>/evidence>",
+      "<<</question>/question>/question>",
+      "<</ EVIDENCE >/evidence>",
+    ]) {
+      expect(stripDelimiters(attack)).not.toMatch(/<\/?\s*(question|evidence)\s*>/i);
+    }
   });
 });

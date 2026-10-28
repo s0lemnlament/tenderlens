@@ -28,14 +28,25 @@ export const TIMEOUT_MS = 30_000;
  */
 const MAX_ATTEMPTS = 2;
 
+/** OpenRouter's web search server tool; not part of the openai SDK types. */
+export interface OpenRouterWebSearchTool {
+  type: "openrouter:web_search";
+  parameters?: Record<string, unknown>;
+}
+
+/** Chat completion body plus OpenRouter extensions (server tools, max_tool_calls). */
+export type OpenRouterChatBody = Omit<ChatCompletionCreateParamsNonStreaming, "tools"> & {
+  tools?: (
+    NonNullable<ChatCompletionCreateParamsNonStreaming["tools"]>[number] | OpenRouterWebSearchTool
+  )[];
+  max_tool_calls?: number;
+};
+
 /** The slice of the OpenAI client we use, so tests can pass a mock. */
 export interface ChatClient {
   chat: {
     completions: {
-      create(
-        body: ChatCompletionCreateParamsNonStreaming,
-        options?: { timeout?: number },
-      ): Promise<ChatCompletion>;
+      create(body: OpenRouterChatBody, options?: { timeout?: number }): Promise<ChatCompletion>;
     };
   };
 }
@@ -49,13 +60,19 @@ export function createOpenRouterClient(apiKey: string): ChatClient {
   });
   return {
     chat: {
-      completions: { create: (body, options) => client.chat.completions.create(body, options) },
+      completions: {
+        // The SDK forwards unknown body fields, so OpenRouter extensions pass through.
+        create: (body, options) =>
+          client.chat.completions.create(body as ChatCompletionCreateParamsNonStreaming, options),
+      },
     },
   };
 }
 
 export interface CallLog {
-  persona: PersonaId;
+  persona: PersonaId | "researcher";
+  /** Web searches made in this call (researcher only), when the provider reports them. */
+  searches?: number;
   model: string;
   attempt: number;
   status: "ok" | "invalid" | "error";
@@ -75,6 +92,7 @@ export const consoleLogger: Logger = (e) => {
   console.error(
     `[agent] ${e.persona} model=${e.model} attempt=${e.attempt} status=${e.status} ` +
       `tokens=${e.inputTokens}/${e.outputTokens} cost=${cost} latency=${e.latencyMs}ms` +
+      (e.searches !== undefined ? ` searches=${e.searches}` : "") +
       (e.finishReason ? ` finish=${e.finishReason}` : "") +
       (e.detail ? ` detail=${JSON.stringify(e.detail)}` : ""),
   );
@@ -138,7 +156,7 @@ export async function predict(
     let response: ChatCompletion;
     try {
       response = await deps.client.chat.completions.create(
-        { model, messages, max_tokens: MAX_TOKENS },
+        { model, messages: [...messages], max_tokens: MAX_TOKENS },
         { timeout: TIMEOUT_MS },
       );
     } catch (err) {

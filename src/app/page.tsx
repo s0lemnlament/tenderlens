@@ -5,6 +5,7 @@ import {
   type PredictionResult,
 } from "../lib/server/agents/predict.ts";
 import { isFakeMode, type Question } from "../lib/server/agents/prediction.ts";
+import { research, type ResearchResult } from "../lib/server/agents/research.ts";
 
 // Demo questions until questions live in the database.
 const QUESTIONS: Question[] = [
@@ -53,17 +54,36 @@ function demoEnv(): Record<string, string | undefined> {
 
 type Outcome = PredictionResult | { personaId: PersonaId; error: string };
 
-async function predictAll(question: Question): Promise<Outcome[]> {
+interface QuestionResult {
+  dossier?: ResearchResult;
+  outcomes: Outcome[];
+}
+
+/** Researches the question once, then runs all three forecasters on the same dossier. */
+async function predictAll(question: Question): Promise<QuestionResult> {
   const env = demoEnv();
   const client = isFakeMode(env) ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
+  // A failed research step must not hide the predictions: forecast without evidence instead.
+  const dossier = await research(question, { env, client }).catch(() => undefined);
   const settled = await Promise.allSettled(
-    PERSONA_IDS.map((id) => predict(question, id, { env, client })),
+    PERSONA_IDS.map((id) => predict(question, id, { env, client, evidence: dossier?.evidence })),
   );
-  return settled.map((r, i) =>
-    r.status === "fulfilled"
-      ? r.value
-      : { personaId: PERSONA_IDS[i], error: "This agent could not answer right now." },
-  );
+  return {
+    dossier,
+    outcomes: settled.map((r, i) =>
+      r.status === "fulfilled"
+        ? r.value
+        : { personaId: PERSONA_IDS[i], error: "This agent could not answer right now." },
+    ),
+  };
+}
+
+function domainOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }
 
 export default async function Home() {
@@ -86,7 +106,7 @@ export default async function Home() {
 
       <div className="flex flex-col gap-6">
         {QUESTIONS.map((q, qi) => {
-          const ok = results[qi].filter((r): r is PredictionResult => !("error" in r));
+          const ok = results[qi].outcomes.filter((r): r is PredictionResult => !("error" in r));
           const consensus = ok.length
             ? Math.round((ok.reduce((sum, r) => sum + r.probability, 0) / ok.length) * 100)
             : null;
@@ -111,7 +131,7 @@ export default async function Home() {
               )}
 
               <ul className="mt-4 flex flex-col gap-4">
-                {results[qi].map((r) => {
+                {results[qi].outcomes.map((r) => {
                   const persona = PERSONAS[r.personaId];
                   const style = PERSONA_STYLE[r.personaId];
                   if ("error" in r) {
@@ -146,6 +166,37 @@ export default async function Home() {
                   );
                 })}
               </ul>
+
+              {results[qi].dossier &&
+                !(results[qi].dossier.citationsVerified || results[qi].dossier.fake) && (
+                  <p className="mt-5 border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-800">
+                    The AI used web research, but its sources could not be verified, so they are not
+                    shown.
+                  </p>
+                )}
+              {results[qi].dossier &&
+                (results[qi].dossier.citationsVerified || results[qi].dossier.fake) && (
+                  <div className="mt-5 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                    <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                      Sources the AI read
+                    </p>
+                    <ul className="mt-1.5 flex flex-col gap-1 text-sm">
+                      {results[qi].dossier.dossier.facts.map((f, fi) => (
+                        <li key={`${fi}-${f.url}`} className="truncate">
+                          <a
+                            href={f.url}
+                            target="_blank"
+                            rel="noopener noreferrer nofollow"
+                            className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-400"
+                          >
+                            {domainOf(f.url)}
+                          </a>
+                          <span className="text-zinc-500"> · {f.date ?? "date unknown"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
             </article>
           );
         })}
