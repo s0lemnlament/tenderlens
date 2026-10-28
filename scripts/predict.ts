@@ -82,6 +82,9 @@ if (values.research) {
         `  (${dossier.droppedFacts} facts dropped: their URLs were not in the search results)`,
       );
     }
+    if (dossier.clearedDates > 0) {
+      console.log(`  (${dossier.clearedDates} fact dates cleared: today or in the future)`);
+    }
     console.log();
   } catch (err) {
     failed++;

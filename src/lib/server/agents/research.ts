@@ -7,6 +7,7 @@ import OpenAI from "openai";
 import type { ChatCompletion, ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import {
   buildResearchMessages,
+  clearSuspectDates,
   fakeDossier,
   filterByCitations,
   parseDossierOutput,
@@ -75,6 +76,8 @@ export interface ResearchResult {
   citationsVerified: boolean;
   /** Facts removed because their URL was not among the search citations. */
   droppedFacts: number;
+  /** Fact dates set to null because they were today or in the future. */
+  clearedDates: number;
   model: string;
   fake: boolean;
   usage: Usage;
@@ -107,6 +110,7 @@ export async function research(question: Question, deps: ResearchDeps): Promise<
       evidence: renderDossier(dossier),
       citationsVerified: false,
       droppedFacts: 0,
+      clearedDates: 0,
       model: "fake",
       fake: true,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: null },
@@ -118,7 +122,8 @@ export async function research(question: Question, deps: ResearchDeps): Promise<
   if (!backend) throw new ResearchError("Live mode needs an OpenRouter client");
 
   const model = resolveModel(RESEARCHER, deps.env);
-  const messages = buildResearchMessages(question, deps.now ?? new Date());
+  const now = deps.now ?? new Date();
+  const messages = buildResearchMessages(question, now);
   const total: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const citations: string[] = [];
   let searches: number | undefined;
@@ -187,9 +192,11 @@ export async function research(question: Question, deps: ResearchDeps): Promise<
     });
 
     if (result) {
+      const { dossier, cleared } = clearSuspectDates(result.dossier, now);
       return {
-        dossier: result.dossier,
-        evidence: renderDossier(result.dossier),
+        dossier,
+        evidence: renderDossier(dossier),
+        clearedDates: cleared,
         citationsVerified: result.citationsVerified,
         droppedFacts: result.dropped,
         model,

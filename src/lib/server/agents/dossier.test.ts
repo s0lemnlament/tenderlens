@@ -3,6 +3,7 @@ import {
   DossierSchema,
   MAX_FACTS,
   buildResearchMessages,
+  clearSuspectDates,
   fakeDossier,
   filterByCitations,
   normalizeUrl,
@@ -184,6 +185,26 @@ describe("fakeDossier", () => {
   });
 });
 
+describe("clearSuspectDates", () => {
+  const now = new Date("2026-10-28T12:00:00Z");
+  it("nulls today and future dates, keeps past and null", () => {
+    const d = dossier([
+      fact(1, { date: "2026-10-27" }),
+      fact(2, { date: "2026-10-28" }),
+      fact(3, { date: "2027-01-01" }),
+      fact(4, { date: null }),
+    ]);
+    const r = clearSuspectDates(d, now);
+    expect(r.cleared).toBe(2);
+    expect(r.dossier.facts.map((f) => f.date)).toEqual(["2026-10-27", null, null, null]);
+  });
+  it("does not mutate the input", () => {
+    const d = dossier([fact(1, { date: "2026-10-28" })]);
+    clearSuspectDates(d, now);
+    expect(d.facts[0].date).toBe("2026-10-28");
+  });
+});
+
 describe("buildResearchMessages", () => {
   const msgs = buildResearchMessages(question, new Date("2026-10-28T12:00:00Z"));
   it("system has researcher prompt and the injection rule", () => {
@@ -199,6 +220,11 @@ describe("buildResearchMessages", () => {
     expect(u).toContain("</question>");
     expect(u).toContain("Will GTA VI release before 2027?");
     expect(u).toContain("2026-10-28");
+  });
+  it("tells the model a fact date is the source's date, not today", () => {
+    const s = msgs[0].content as string;
+    expect(s).toContain("never today's date");
+    expect(s).toContain("use null");
   });
   it("strips delimiter tags from the title", () => {
     const m = buildResearchMessages(

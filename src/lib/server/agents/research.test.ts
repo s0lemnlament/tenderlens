@@ -112,6 +112,22 @@ describe("research (live, mocked client)", () => {
     expect(r.dossier.facts.map((f) => f.url)).toEqual([U1]);
   });
 
+  it("clears a fact date stamped with today, keeps older ones", async () => {
+    const content = JSON.stringify({
+      summary: "Where things stand.",
+      facts: [
+        { text: "Old", url: U1, date: "2026-09-01" },
+        { text: "Stamped", url: U2, date: "2026-10-28" },
+      ],
+    });
+    const { client } = makeClient(response(content, { cited: [U1, U2] }));
+    const now = new Date("2026-10-28T12:00:00Z");
+    const r = await research(question, { env, client, logger: vi.fn(), now });
+    expect(r.clearedDates).toBe(1);
+    expect(r.dossier.facts.map((f) => f.date)).toEqual(["2026-09-01", null]);
+    expect(r.evidence).toContain("[date unknown] Stamped");
+  });
+
   it("all fact URLs uncited is invalid and retried", async () => {
     const { client, create } = makeClient(
       response(dossierJson(["https://made.up/x"]), { cited: [U1] }),
