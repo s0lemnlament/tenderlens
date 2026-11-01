@@ -1,9 +1,10 @@
-import { PERSONA_IDS, PERSONAS, type PersonaId } from "../lib/server/agents/personas.ts";
 import {
-  createOpenRouterClient,
-  predict,
-  type PredictionResult,
-} from "../lib/server/agents/predict.ts";
+  DEFAULT_SAMPLES,
+  resolveSamples,
+  type EnsembleResult,
+} from "../lib/server/agents/ensemble.ts";
+import { PERSONA_IDS, PERSONAS, type PersonaId } from "../lib/server/agents/personas.ts";
+import { createOpenRouterClient, predictEnsemble } from "../lib/server/agents/predict.ts";
 import { isFakeMode, type Question } from "../lib/server/agents/prediction.ts";
 import { research, type ResearchResult } from "../lib/server/agents/research.ts";
 
@@ -52,7 +53,17 @@ function demoEnv(): Record<string, string | undefined> {
   return live ? process.env : { ...process.env, AGENTS_FAKE: "1" };
 }
 
-type Outcome = PredictionResult | { personaId: PersonaId; error: string };
+/** Samples per agent from AGENT_SAMPLES; a bad value falls back to the default, not a crash. */
+function demoSamples(env: Record<string, string | undefined>): number {
+  try {
+    return resolveSamples(env);
+  } catch (err) {
+    console.error(`${err instanceof Error ? err.message : String(err)}; using ${DEFAULT_SAMPLES}`);
+    return DEFAULT_SAMPLES;
+  }
+}
+
+type Outcome = EnsembleResult | { personaId: PersonaId; error: string };
 
 interface QuestionResult {
   dossier?: ResearchResult;
@@ -63,10 +74,13 @@ interface QuestionResult {
 async function predictAll(question: Question): Promise<QuestionResult> {
   const env = demoEnv();
   const client = isFakeMode(env) ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
+  const samples = demoSamples(env);
   // A failed research step must not hide the predictions: forecast without evidence instead.
   const dossier = await research(question, { env, client }).catch(() => undefined);
   const settled = await Promise.allSettled(
-    PERSONA_IDS.map((id) => predict(question, id, { env, client, evidence: dossier?.evidence })),
+    PERSONA_IDS.map((id) =>
+      predictEnsemble(question, id, { env, client, evidence: dossier?.evidence, samples }),
+    ),
   );
   return {
     dossier,
@@ -106,7 +120,7 @@ export default async function Home() {
 
       <div className="flex flex-col gap-6">
         {QUESTIONS.map((q, qi) => {
-          const ok = results[qi].outcomes.filter((r): r is PredictionResult => !("error" in r));
+          const ok = results[qi].outcomes.filter((r): r is EnsembleResult => !("error" in r));
           const consensus = ok.length
             ? Math.round((ok.reduce((sum, r) => sum + r.probability, 0) / ok.length) * 100)
             : null;
@@ -159,6 +173,12 @@ export default async function Home() {
                           style={{ width: `${pct}%` }}
                         />
                       </div>
+                      {r.samplesRequested > 1 && (
+                        <p className="mt-1 text-xs text-zinc-500">
+                          Middle of {r.samples.length} runs, range {Math.round(r.spread.min * 100)}–
+                          {Math.round(r.spread.max * 100)}%
+                        </p>
+                      )}
                       <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
                         {r.reasoning}
                       </p>
