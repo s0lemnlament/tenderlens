@@ -178,7 +178,7 @@ if (values.save) {
     console.log(
       `Saved to ${dbHost(env)}${isFakeRun(run) ? " (fake)" : ""}: question ${saved.questionId}` +
         `${saved.questionCreated ? " (new)" : ""}, dossier ${saved.dossierId ?? "none"}, ` +
-        `${saved.predictionIds.length} predictions`,
+        `${saved.forecastIds.length} forecasts, ${saved.predictionIds.length} samples`,
     );
   } catch (err) {
     failed++;
