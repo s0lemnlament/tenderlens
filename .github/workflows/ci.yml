@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Safety net: agents never call real AI APIs in CI. No secrets are defined here.
+      AGENTS_FAKE: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      # npm 11+ skips unapproved install scripts (fsevents, unrs-resolver).
+      # Neither is needed on Linux: fsevents is macOS-only, and unrs-resolver's
+      # postinstall is only a fallback; its Linux binding comes from the lockfile.
+      - run: npm ci
+
+      - run: npm run check
