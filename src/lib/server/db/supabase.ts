@@ -57,6 +57,11 @@ export function supabaseRunStore(db: SupabaseClient): RunStore {
       if (error) fail("Saving the dossier failed", error);
       return { id: String(data.id) };
     },
+    async insertForecasts(rows) {
+      const { data, error } = await db.from("ai_forecasts").insert(rows).select("id");
+      if (error) fail("Saving the forecasts failed", error);
+      return (data ?? []).map((r) => ({ id: String(r.id) }));
+    },
     async insertPredictions(rows) {
       const { data, error } = await db.from("ai_predictions").insert(rows).select("id");
       if (error) fail("Saving the predictions failed", error);

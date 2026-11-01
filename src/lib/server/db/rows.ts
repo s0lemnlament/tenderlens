@@ -5,12 +5,14 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { DossierFactSchema } from "../agents/dossier.ts";
+import { AGGREGATION_METHODS, type EnsembleResult } from "../agents/ensemble.ts";
 import { PERSONA_IDS, PERSONAS, type PersonaId } from "../agents/personas.ts";
-import type { PredictionResult } from "../agents/predict.ts";
 import { CATEGORIES, PredictionSchema, type Question } from "../agents/prediction.ts";
 import type { ResearchResult } from "../agents/research.ts";
 
 const Count = z.number().int().min(0);
+const Probability = PredictionSchema.shape.probability;
+const PersonaIdSchema = z.enum(PERSONA_IDS as [PersonaId, ...PersonaId[]]);
 const Cost = z.number().min(0).nullable();
 
 const RunInfo = {
@@ -45,14 +47,40 @@ export type DossierInsert = z.infer<typeof DossierInsertSchema>;
 export const PredictionInsertSchema = z.object({
   question_id: z.uuid(),
   dossier_id: z.uuid().nullable(),
-  persona_id: z.enum(PERSONA_IDS as [PersonaId, ...PersonaId[]]),
+  persona_id: PersonaIdSchema,
   prompt_hash: z.string().nullable(),
-  probability: PredictionSchema.shape.probability,
+  probability: Probability,
   reasoning: PredictionSchema.shape.reasoning,
   sources: z.array(z.string()),
+  /** Set for ensemble samples; null on rows saved before ensembles existed. */
+  forecast_id: z.uuid().nullable(),
+  sample_index: Count.nullable(),
   ...RunInfo,
 });
 export type PredictionInsert = z.infer<typeof PredictionInsertSchema>;
+
+export const ForecastInsertSchema = z
+  .object({
+    id: z.uuid(),
+    question_id: z.uuid(),
+    dossier_id: z.uuid().nullable(),
+    persona_id: PersonaIdSchema,
+    prompt_hash: z.string().nullable(),
+    probability: Probability,
+    method: z.enum(AGGREGATION_METHODS),
+    samples_requested: z.number().int().min(1),
+    samples_ok: z.number().int().min(1),
+    representative_sample: Count,
+    prob_min: Probability,
+    prob_max: Probability,
+    prob_sd: z.number().min(0),
+    ...RunInfo,
+  })
+  .refine((r) => r.samples_ok <= r.samples_requested, {
+    message: "samples_ok exceeds samples_requested",
+    path: ["samples_ok"],
+  });
+export type ForecastInsert = z.infer<typeof ForecastInsertSchema>;
 
 /** Questions need a category once stored; the CLI requires --category with --save. */
 export function toQuestionInsert(question: Question): QuestionInsert {
@@ -82,20 +110,72 @@ export function toDossierInsert(questionId: string, r: ResearchResult): DossierI
   });
 }
 
-export function toPredictionInserts(
+function personaPromptHash(personaId: PersonaId): string | null {
+  return PERSONAS[personaId] ? promptHash(PERSONAS[personaId].systemPrompt) : null;
+}
+
+/** Maps one persona's ensemble to its ai_forecasts row. `id` comes from crypto.randomUUID(). */
+export function toForecastInsert(
+  id: string,
   questionId: string,
   dossierId: string | null,
-  results: PredictionResult[],
+  e: EnsembleResult,
+): ForecastInsert {
+  return ForecastInsertSchema.parse({
+    id,
+    question_id: questionId,
+    dossier_id: dossierId,
+    persona_id: e.personaId,
+    prompt_hash: personaPromptHash(e.personaId),
+    probability: e.probability,
+    method: e.method,
+    samples_requested: e.samplesRequested,
+    samples_ok: e.samples.length,
+    representative_sample: e.representativeSample,
+    prob_min: e.spread.min,
+    prob_max: e.spread.max,
+    prob_sd: e.spread.sd,
+    model: e.model,
+    is_fake: e.fake,
+    input_tokens: e.usage.inputTokens,
+    output_tokens: e.usage.outputTokens,
+    cost_usd: e.usage.costUsd,
+    latency_ms: e.latencyMs,
+  });
+}
+
+/**
+ * Maps an ensemble's samples to ai_predictions rows linked to its forecast. Throws when a sample
+ * belongs to another persona, sample indexes repeat, or the representative sample is missing.
+ */
+export function toSampleInserts(
+  forecastId: string,
+  questionId: string,
+  dossierId: string | null,
+  e: EnsembleResult,
 ): PredictionInsert[] {
-  return results.map((p) =>
+  if (e.samples.length === 0) throw new RangeError(`${e.personaId}: ensemble has no samples`);
+  const indexes = new Set(e.samples.map((s) => s.sampleIndex));
+  if (indexes.size !== e.samples.length) {
+    throw new RangeError(`${e.personaId}: duplicate sample indexes`);
+  }
+  if (!indexes.has(e.representativeSample)) {
+    throw new RangeError(`${e.personaId}: representative sample is not among the samples`);
+  }
+  if (e.samples.some((s) => s.personaId !== e.personaId)) {
+    throw new RangeError(`${e.personaId}: sample from another persona`);
+  }
+  return e.samples.map((p) =>
     PredictionInsertSchema.parse({
       question_id: questionId,
       dossier_id: dossierId,
       persona_id: p.personaId,
-      prompt_hash: PERSONAS[p.personaId] ? promptHash(PERSONAS[p.personaId].systemPrompt) : null,
+      prompt_hash: personaPromptHash(p.personaId),
       probability: p.probability,
       reasoning: p.reasoning,
       sources: p.sources ?? [],
+      forecast_id: forecastId,
+      sample_index: p.sampleIndex,
       model: p.model,
       is_fake: p.fake,
       input_tokens: p.usage.inputTokens,
