@@ -171,3 +171,15 @@ export function combineSamples(
     representativeSample: rep.sampleIndex,
   };
 }
+
+const pct = (p: number) => Math.round(p * 100);
+
+/** One-line description of how a forecast was formed, e.g. "median of 3 (42–56%, sd 6pp)". */
+export function describeEnsemble(e: EnsembleResult): string {
+  if (e.samplesRequested === 1) return "1 run";
+  const of =
+    e.samples.length === e.samplesRequested
+      ? `${e.samplesRequested}`
+      : `${e.samples.length} of ${e.samplesRequested}`;
+  return `${e.method} of ${of} (${pct(e.spread.min)}–${pct(e.spread.max)}%, sd ${pct(e.spread.sd)}pp)`;
+}

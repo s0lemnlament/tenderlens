@@ -1,13 +1,20 @@
 /**
  * Run all prediction agents on one question:
- *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--save]
- * Researches the question once with web search, then runs the three forecasters on that dossier.
+ *   npm run predict -- "Will GTA VI release before 2027?" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--samples N] [--save]
+ * Researches the question once with web search, then runs the three forecasters on that dossier,
+ * each N times (AGENT_SAMPLES or --samples, default 3), and shows the median.
  * --save (needs --category) writes the question, dossier and predictions to Supabase.
  * Loads .env.local via node --env-file-if-exists; never prints secret values.
  */
 import { parseArgs } from "node:util";
 import { PERSONA_IDS, PERSONAS } from "../src/lib/server/agents/personas.ts";
-import { createOpenRouterClient, predict } from "../src/lib/server/agents/predict.ts";
+import {
+  describeEnsemble,
+  parseSamples,
+  resolveSamples,
+  SamplesConfigError,
+} from "../src/lib/server/agents/ensemble.ts";
+import { createOpenRouterClient, predictEnsemble } from "../src/lib/server/agents/predict.ts";
 import { isFakeMode, QuestionSchema } from "../src/lib/server/agents/prediction.ts";
 import { research, type ResearchResult } from "../src/lib/server/agents/research.ts";
 import { isFakeRun, saveRun } from "../src/lib/server/db/repository.ts";
@@ -30,12 +37,13 @@ const { values, positionals } = parseArgs({
     category: { type: "string" },
     deadline: { type: "string", default: DEFAULT_DEADLINE },
     research: { type: "boolean", default: true },
+    samples: { type: "string" },
     save: { type: "boolean", default: false },
   },
 });
 
 const USAGE =
-  'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--save]\n--save needs --category.';
+  'Usage: npm run predict -- "<question>" [--criteria "..."] [--deadline YYYY-MM-DD] [--category politics|economy|sports|tech|games|culture|world] [--no-research] [--samples 1-5] [--save]\n--save needs --category.';
 
 const title = positionals.join(" ").trim();
 if (!title || (values.save && !values.category)) {
@@ -55,6 +63,15 @@ if (!question.success) {
 }
 
 const env = process.env;
+let samples: number;
+try {
+  samples =
+    values.samples === undefined ? resolveSamples(env) : parseSamples(values.samples, "--samples");
+} catch (err) {
+  if (!(err instanceof SamplesConfigError)) throw err;
+  console.error(`${err.message}\n${USAGE}`);
+  process.exit(2);
+}
 const fake = isFakeMode(env);
 const mode = !fake
   ? "LIVE (OpenRouter)"
@@ -80,7 +97,8 @@ if (values.save) {
 const client = fake ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
 
 console.log(`Mode: ${mode}`);
-console.log(`Question: ${question.data.title}  (deadline ${question.data.deadline})\n`);
+console.log(`Question: ${question.data.title}  (deadline ${question.data.deadline})`);
+console.log(`Samples per agent: ${samples}\n`);
 
 let failed = 0;
 let totalCost = 0;
@@ -122,7 +140,9 @@ if (values.research) {
 }
 
 const results = await Promise.allSettled(
-  PERSONA_IDS.map((id) => predict(question.data, id, { env, client, evidence: dossier?.evidence })),
+  PERSONA_IDS.map((id) =>
+    predictEnsemble(question.data, id, { env, client, evidence: dossier?.evidence, samples }),
+  ),
 );
 
 const succeeded = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
@@ -141,8 +161,9 @@ results.forEach((r, i) => {
   else totalCost += p.usage.costUsd;
   const cost = p.usage.costUsd === null ? "cost ?" : `$${p.usage.costUsd.toFixed(5)}`;
   console.log(
-    `${persona.name.padEnd(14)} ${String(Math.round(p.probability * 100)).padStart(3)}%  ${p.model}  ${cost}  ${p.latencyMs}ms`,
+    `${persona.name.padEnd(14)} ${String(Math.round(p.probability * 100)).padStart(3)}%  ${describeEnsemble(p)}  ${p.model}  ${cost}  ${p.latencyMs}ms`,
   );
+  for (const f of p.failures) console.log(`  ⚠ failed sample: ${f}`);
   console.log(`  ${p.reasoning}`);
   for (const s of p.sources ?? []) console.log(`  ↳ ${s}`);
   console.log();
