@@ -24,3 +24,18 @@ export function domainOf(url: string): string {
 export function toPercent(probability: number): number {
   return Math.round(probability * 100);
 }
+
+const LABS: Record<string, string> = {
+  google: "Google",
+  openai: "OpenAI",
+  "x-ai": "xAI",
+  anthropic: "Anthropic",
+  "meta-llama": "Meta",
+  mistralai: "Mistral",
+};
+
+/** The lab behind an OpenRouter model id: "google/gemini-3.6-flash" → "Google". */
+export function labOf(model: string): string {
+  const prefix = model.split("/")[0];
+  return LABS[prefix] ?? prefix;
+}

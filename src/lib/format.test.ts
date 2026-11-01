@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closesLabel, domainOf, toPercent } from "./format";
+import { closesLabel, domainOf, labOf, toPercent } from "./format";
 
 describe("closesLabel", () => {
   it("formats the deadline as a date", () => {
@@ -24,5 +24,13 @@ describe("toPercent", () => {
     expect(toPercent(0.416)).toBe(42);
     expect(toPercent(0)).toBe(0);
     expect(toPercent(1)).toBe(100);
+  });
+});
+
+describe("labOf", () => {
+  it("names known labs and falls back to the prefix", () => {
+    expect(labOf("google/gemini-3.6-flash")).toBe("Google");
+    expect(labOf("x-ai/grok-4.3")).toBe("xAI");
+    expect(labOf("acme/model")).toBe("acme");
   });
 });
