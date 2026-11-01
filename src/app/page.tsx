@@ -7,6 +7,10 @@ import { PERSONA_IDS, PERSONAS, type PersonaId } from "../lib/server/agents/pers
 import { createOpenRouterClient, predictEnsemble } from "../lib/server/agents/predict.ts";
 import { isFakeMode, type Question } from "../lib/server/agents/prediction.ts";
 import { research, type ResearchResult } from "../lib/server/agents/research.ts";
+import { domainOf, toPercent } from "../lib/format.ts";
+import { AgentForecastRow } from "../components/AgentForecast.tsx";
+import { QuestionCard } from "../components/QuestionCard.tsx";
+import { AppHeader, Pill } from "../components/ui.tsx";
 
 // Demo questions until questions live in the database.
 const QUESTIONS: Question[] = [
@@ -37,12 +41,6 @@ const QUESTIONS: Question[] = [
     category: "sports",
   },
 ];
-
-const PERSONA_STYLE: Record<PersonaId, { emoji: string; bar: string }> = {
-  "stats-nerd": { emoji: "📊", bar: "bg-sky-500" },
-  "hype-believer": { emoji: "🔥", bar: "bg-orange-500" },
-  skeptic: { emoji: "🧊", bar: "bg-violet-500" },
-};
 
 /**
  * Live predictions cost money on every page load, so they run only locally with DEMO_LIVE=1.
@@ -97,135 +95,116 @@ async function predictAll(question: Question): Promise<QuestionResult> {
   };
 }
 
-function domainOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
-
 export default async function Home() {
   const fake = isFakeMode(demoEnv());
   const results = await Promise.all(QUESTIONS.map(predictAll));
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:py-16">
-      <header className="mb-10">
-        <h1 className="text-4xl font-bold tracking-tight">Outpredict</h1>
-        <p className="mt-2 text-lg text-zinc-600 dark:text-zinc-400">
-          Can you out-predict the AI? Three AI forecasters, three different labs, one question.
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-8 px-[18px] pt-5 pb-16 sm:pt-8">
+      <AppHeader aside={fake ? <Pill>Demo mode</Pill> : undefined} />
+
+      <section className="flex flex-col gap-3">
+        <h1 className="font-display text-[40px] leading-[1.02] font-extrabold tracking-tight sm:text-5xl">
+          Can you out-predict <span className="text-sun">the AI?</span>
+        </h1>
+        <p className="text-[15px] leading-normal text-muted">
+          Three AI forecasters from three different labs answer the same question. Soon you&apos;ll
+          lock in your own number and see who was closer.
         </p>
         {fake && (
-          <p className="mt-4 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            Demo mode: these are placeholder predictions. No AI model was called.
+          <p className="text-[13px] text-muted">
+            These are placeholder predictions. No AI model was called.
           </p>
         )}
-      </header>
+      </section>
 
-      <div className="flex flex-col gap-6">
-        {QUESTIONS.map((q, qi) => {
-          const ok = results[qi].outcomes.filter((r): r is EnsembleResult => !("error" in r));
-          const consensus = ok.length
-            ? Math.round((ok.reduce((sum, r) => sum + r.probability, 0) / ok.length) * 100)
-            : null;
-          return (
-            <article
-              key={q.title}
-              className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide text-zinc-500">
-                <span className="rounded bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">
-                  {q.category}
-                </span>
-                <span>resolves by {q.deadline}</span>
-              </div>
-              <h2 className="text-lg font-semibold leading-snug">{q.title}</h2>
-              {consensus !== null && (
-                <p className="mt-1 text-sm text-zinc-500">
-                  AI consensus:{" "}
-                  <strong className="text-zinc-900 dark:text-zinc-100">{consensus}%</strong> chance
-                  of YES
-                </p>
-              )}
-
-              <ul className="mt-4 flex flex-col gap-4">
-                {results[qi].outcomes.map((r) => {
-                  const persona = PERSONAS[r.personaId];
-                  const style = PERSONA_STYLE[r.personaId];
-                  if ("error" in r) {
-                    return (
-                      <li key={r.personaId} className="text-sm text-zinc-500">
-                        {style.emoji} {persona.name}: {r.error}
-                      </li>
-                    );
-                  }
-                  const pct = Math.round(r.probability * 100);
-                  return (
-                    <li key={r.personaId}>
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-medium">
-                          {style.emoji} {persona.name}
-                          <span className="ml-2 text-xs font-normal text-zinc-500">
-                            {r.fake ? "demo" : r.model}
-                          </span>
-                        </span>
-                        <span className="font-mono text-lg font-semibold">{pct}%</span>
-                      </div>
-                      <div className="mt-1 h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800">
-                        <div
-                          className={`h-2 rounded-full ${style.bar}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      {r.samplesRequested > 1 && (
-                        <p className="mt-1 text-xs text-zinc-500">
-                          Middle of {r.samples.length} runs, range {Math.round(r.spread.min * 100)}–
-                          {Math.round(r.spread.max * 100)}%
-                        </p>
-                      )}
-                      <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-                        {r.reasoning}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {results[qi].dossier &&
-                !(results[qi].dossier.citationsVerified || results[qi].dossier.fake) && (
-                  <p className="mt-5 border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-800">
-                    The AI used web research, but its sources could not be verified, so they are not
-                    shown.
-                  </p>
-                )}
-              {results[qi].dossier &&
-                (results[qi].dossier.citationsVerified || results[qi].dossier.fake) && (
-                  <div className="mt-5 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                    <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-                      Sources the AI read
-                    </p>
-                    <ul className="mt-1.5 flex flex-col gap-1 text-sm">
-                      {results[qi].dossier.dossier.facts.map((f, fi) => (
-                        <li key={`${fi}-${f.url}`} className="truncate">
-                          <a
-                            href={f.url}
-                            target="_blank"
-                            rel="noopener noreferrer nofollow"
-                            className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-400"
-                          >
-                            {domainOf(f.url)}
-                          </a>
-                          <span className="text-zinc-500"> · {f.date ?? "date unknown"}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-            </article>
-          );
-        })}
+      <div className="flex flex-col gap-10">
+        {QUESTIONS.map((q, qi) => (
+          <QuestionBlock key={q.title} question={q} result={results[qi]} />
+        ))}
       </div>
     </main>
+  );
+}
+
+function QuestionBlock({ question, result }: { question: Question; result: QuestionResult }) {
+  const ok = result.outcomes.filter((r): r is EnsembleResult => !("error" in r));
+  const consensus = ok.length
+    ? toPercent(ok.reduce((sum, r) => sum + r.probability, 0) / ok.length)
+    : null;
+  const dossier = result.dossier;
+
+  return (
+    <article className="flex flex-col gap-3">
+      <QuestionCard question={question} />
+
+      <section className="flex flex-col gap-4 rounded-card bg-card p-[18px]">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-display text-lg font-extrabold">What the AIs say</h3>
+          {consensus !== null && <Pill tone="sun">AI avg {consensus}%</Pill>}
+        </div>
+
+        <ul className="flex flex-col gap-5">
+          {result.outcomes.map((r) => {
+            const name = PERSONAS[r.personaId].name;
+            if ("error" in r) {
+              return (
+                <AgentForecastRow
+                  key={r.personaId}
+                  personaId={r.personaId}
+                  name={name}
+                  percent={null}
+                >
+                  <p className="text-sm text-muted">{r.error}</p>
+                </AgentForecastRow>
+              );
+            }
+            return (
+              <AgentForecastRow
+                key={r.personaId}
+                personaId={r.personaId}
+                name={name}
+                note={r.fake ? "demo" : r.model}
+                percent={toPercent(r.probability)}
+              >
+                {r.samplesRequested > 1 && (
+                  <p className="text-xs font-semibold text-muted">
+                    Middle of {r.samples.length} runs, range {toPercent(r.spread.min)}–
+                    {toPercent(r.spread.max)}%
+                  </p>
+                )}
+                <p className="text-sm leading-normal text-muted">{r.reasoning}</p>
+              </AgentForecastRow>
+            );
+          })}
+        </ul>
+
+        {dossier && !(dossier.citationsVerified || dossier.fake) && (
+          <p className="border-t border-line pt-3 text-xs text-muted">
+            The AI used web research, but its sources could not be verified, so they are not shown.
+          </p>
+        )}
+        {dossier && (dossier.citationsVerified || dossier.fake) && (
+          <div className="flex flex-col gap-2 border-t border-line pt-4">
+            <p className="text-xs font-semibold text-muted">Sources the AI read</p>
+            <ul className="flex flex-wrap gap-2">
+              {dossier.dossier.facts.map((f, fi) => (
+                <li key={`${fi}-${f.url}`} className="max-w-full">
+                  <a
+                    href={f.url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="flex max-w-full items-center gap-1.5 rounded-full bg-raised px-3 py-1.5 text-xs font-semibold text-ink hover:text-sun-soft"
+                  >
+                    <span className="truncate">{domainOf(f.url)}</span>
+                    <span className="flex-none font-medium text-muted">{f.date ?? "no date"}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    </article>
   );
 }
