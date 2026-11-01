@@ -11,7 +11,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "check": "npm run typecheck && npm run lint && npm test",
-    "predict": "node --env-file-if-exists=.env.local scripts/predict.ts"
+    "predict": "node --env-file-if-exists=.env.local scripts/predict.ts",
+    "noise": "node --env-file-if-exists=.env.local scripts/noise.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
