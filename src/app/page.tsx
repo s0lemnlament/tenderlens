@@ -50,16 +50,20 @@ const PERSONA_STYLE: Record<PersonaId, { emoji: string; bar: string }> = {
  */
 function demoEnv(): Record<string, string | undefined> {
   const live = process.env.NODE_ENV === "development" && process.env.DEMO_LIVE === "1";
-  return live ? process.env : { ...process.env, AGENTS_FAKE: "1" };
+  return live && demoSamples(process.env) !== null
+    ? process.env
+    : { ...process.env, AGENTS_FAKE: "1" };
 }
 
-/** Samples per agent from AGENT_SAMPLES; a bad value falls back to the default, not a crash. */
-function demoSamples(env: Record<string, string | undefined>): number {
+/** Samples per agent from AGENT_SAMPLES, or null when the value is invalid. */
+function demoSamples(env: Record<string, string | undefined>): number | null {
   try {
     return resolveSamples(env);
   } catch (err) {
-    console.error(`${err instanceof Error ? err.message : String(err)}; using ${DEFAULT_SAMPLES}`);
-    return DEFAULT_SAMPLES;
+    console.error(
+      `${err instanceof Error ? err.message : String(err)}; the demo stays in fake mode`,
+    );
+    return null;
   }
 }
 
@@ -74,7 +78,8 @@ interface QuestionResult {
 async function predictAll(question: Question): Promise<QuestionResult> {
   const env = demoEnv();
   const client = isFakeMode(env) ? undefined : createOpenRouterClient(env.OPENROUTER_API_KEY!);
-  const samples = demoSamples(env);
+  // An invalid AGENT_SAMPLES already forced fake mode in demoEnv(), so the default is free here.
+  const samples = demoSamples(env) ?? DEFAULT_SAMPLES;
   // A failed research step must not hide the predictions: forecast without evidence instead.
   const dossier = await research(question, { env, client }).catch(() => undefined);
   const settled = await Promise.allSettled(

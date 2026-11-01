@@ -101,16 +101,16 @@ export function representativeIndex(probabilities: number[], value: number): num
   return best;
 }
 
-/** Fewest successful samples a persona needs: a majority, so 2 of 3 and 1 of 1. */
+/** Fewest successful samples a persona needs: a strict majority (1 of 1, 2 of 2, 2 of 3, 3 of 4). */
 export function minSuccesses(samples: number): number {
-  return Math.ceil(samples / 2);
+  return Math.floor(samples / 2) + 1;
 }
 
 /** Parses a sample count (env or CLI). Empty means the default. Errors never echo the value. */
 export function parseSamples(value: string | undefined, source = SAMPLES_ENV_VAR): number {
   const raw = value?.trim();
   if (!raw) return DEFAULT_SAMPLES;
-  const n = Number(raw);
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(n) || n < 1 || n > MAX_SAMPLES) {
     throw new SamplesConfigError(`${source} must be a whole number from 1 to ${MAX_SAMPLES}`);
   }
@@ -121,8 +121,16 @@ export function resolveSamples(env: Record<string, string | undefined>): number 
   return parseSamples(env[SAMPLES_ENV_VAR]);
 }
 
-/** Upper-bound cost per forecaster call and per research run, in USD (from live runs, Oct 2026). */
-export const COST_BOUNDS = { forecasterCall: 0.005, research: 0.01 } as const;
+/**
+ * Upper-bound cost per forecaster call and per research run (including its retry), in USD, from
+ * live runs in Oct 2026. Each sample may make 2 calls: predict() retries once on invalid output.
+ */
+export const COST_BOUNDS = { forecasterCall: 0.005, callsPerSample: 2, research: 0.015 } as const;
+
+/** Worst-case cost of one ensemble round for all personas. */
+export function maxRoundCostUsd(samples: number, personas: number): number {
+  return samples * personas * COST_BOUNDS.callsPerSample * COST_BOUNDS.forecasterCall;
+}
 
 /** Worst-case cost estimate printed before paid runs; real prices may differ. */
 export function estimateMaxCostUsd(args: {
@@ -131,7 +139,7 @@ export function estimateMaxCostUsd(args: {
   personas: number;
   research: boolean;
 }): number {
-  const forecasts = args.reps * args.samples * args.personas * COST_BOUNDS.forecasterCall;
+  const forecasts = args.reps * maxRoundCostUsd(args.samples, args.personas);
   return forecasts + (args.research ? COST_BOUNDS.research : 0);
 }
 

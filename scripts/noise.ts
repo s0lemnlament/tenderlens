@@ -11,14 +11,20 @@ import {
   AGGREGATION_METHODS,
   COST_BOUNDS,
   estimateMaxCostUsd,
+  maxRoundCostUsd,
   parseSamples,
   resolveSamples,
   SamplesConfigError,
   spread,
 } from "../src/lib/server/agents/ensemble.ts";
 import { PERSONA_IDS, PERSONAS, type PersonaId } from "../src/lib/server/agents/personas.ts";
-import { createOpenRouterClient, predictEnsemble } from "../src/lib/server/agents/predict.ts";
-import { QuestionSchema, type Usage } from "../src/lib/server/agents/prediction.ts";
+import {
+  consoleLogger,
+  createOpenRouterClient,
+  predictEnsemble,
+  type Logger,
+} from "../src/lib/server/agents/predict.ts";
+import { QuestionSchema } from "../src/lib/server/agents/prediction.ts";
 import { research } from "../src/lib/server/agents/research.ts";
 
 const USAGE =
@@ -91,16 +97,20 @@ if (values.live) {
 console.log(`${title}\nreps=${reps} samples=${samples} research=${values.research}\n`);
 
 const client = values.live ? createOpenRouterClient(env.OPENROUTER_API_KEY!) : undefined;
-const quiet = () => {};
 let spent = 0;
-/** Unknown costs count at the upper bound, so the cap stays a real cap. */
-const charge = (u: Usage, calls: number) =>
-  (spent += u.costUsd ?? calls * COST_BOUNDS.forecasterCall);
+/**
+ * Counts every call, failed samples and retries included, from the per-call logs. An unknown cost
+ * counts at the upper bound, so the cap stays a real cap. Live runs keep the usual log lines.
+ */
+const logger: Logger = (e) => {
+  if (values.live) consoleLogger(e);
+  spent +=
+    e.costUsd ?? (e.persona === "researcher" ? COST_BOUNDS.research : COST_BOUNDS.forecasterCall);
+};
 
 let evidence: string | undefined;
 if (values.research) {
-  const r = await research(question.data, { env, client, logger: quiet });
-  spent += r.usage.costUsd ?? COST_BOUNDS.research;
+  const r = await research(question.data, { env, client, logger });
   evidence = r.evidence;
 }
 
@@ -112,26 +122,24 @@ const perRep: Record<PersonaId, number[][]> = {
 };
 let done = 0;
 for (let rep = 0; rep < reps; rep++) {
-  // Each rep can cost at most one full round; stop before it could break the cap.
-  if (spent + samples * PERSONA_IDS.length * COST_BOUNDS.forecasterCall > cap) {
+  // Stop before a worst-case round (every sample retrying) could break the cap.
+  if (spent + maxRoundCostUsd(samples, PERSONA_IDS.length) > cap) {
     console.log(`Stopping after ${done} reps: the next one could exceed the cap.`);
     break;
   }
   const results = await Promise.allSettled(
     PERSONA_IDS.map((id) =>
-      predictEnsemble(question.data, id, { env, client, evidence, samples, logger: quiet }),
+      predictEnsemble(question.data, id, { env, client, evidence, samples, logger }),
     ),
   );
   results.forEach((r, i) => {
     const id = PERSONA_IDS[i];
     if (r.status === "rejected") {
-      spent += samples * COST_BOUNDS.forecasterCall;
       console.log(
         `rep ${rep + 1} ✗ ${PERSONAS[id].name}: ${r.reason instanceof Error ? r.reason.message : r.reason}`,
       );
       return;
     }
-    charge(r.value.usage, samples);
     const probs = r.value.samples.map((s) => s.probability);
     singles[id].push(...probs);
     perRep[id].push(probs);

@@ -122,8 +122,9 @@ describe("parseSamples / resolveSamples", () => {
 describe("minSuccesses", () => {
   it.each([
     [1, 1],
-    [2, 1],
+    [2, 2],
     [3, 2],
+    [4, 3],
     [5, 3],
   ])("%i -> %i", (n, want) => {
     expect(minSuccesses(n)).toBe(want);
@@ -131,10 +132,10 @@ describe("minSuccesses", () => {
 });
 
 describe("estimateMaxCostUsd", () => {
-  it("reps*samples*personas*0.005 + research", () => {
-    const base = 3 * 3 * 3 * 0.005;
+  it("counts 2 calls per sample (retry) plus research", () => {
+    const base = 3 * 3 * 3 * 2 * 0.005;
     expect(estimateMaxCostUsd({ reps: 3, samples: 3, personas: 3, research: true })).toBeCloseTo(
-      base + 0.01,
+      base + 0.015,
       10,
     );
     expect(estimateMaxCostUsd({ reps: 3, samples: 3, personas: 3, research: false })).toBeCloseTo(

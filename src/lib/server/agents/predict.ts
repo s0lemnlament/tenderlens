@@ -11,6 +11,7 @@ import type {
 import {
   combineSamples,
   DEFAULT_METHOD,
+  MAX_SAMPLES,
   minSuccesses,
   type AggregationMethod,
   type EnsembleResult,
@@ -259,9 +260,14 @@ export async function predictEnsemble(
   deps: EnsembleDeps,
 ): Promise<EnsembleResult> {
   const { samples: n, method = DEFAULT_METHOD, ...predictDeps } = deps;
+  // Callers validate with parseSamples(); this guard keeps a direct caller from fanning out.
+  if (!Number.isInteger(n) || n < 1 || n > MAX_SAMPLES) {
+    throw new PredictionError(`samples must be a whole number from 1 to ${MAX_SAMPLES}`);
+  }
   const settled = await Promise.allSettled(
     Array.from({ length: n }, (_, i) =>
-      predict(question, personaId, { ...predictDeps, sampleIndex: i }),
+      // N=1 is the old single forecast, so its log lines carry no sample index.
+      predict(question, personaId, { ...predictDeps, sampleIndex: n === 1 ? undefined : i }),
     ),
   );
   const ok: SampleResult[] = [];
