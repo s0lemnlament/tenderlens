@@ -69,6 +69,49 @@ describe("supabaseRunStore", () => {
     await expect(store.findQuestion("t", "2026-01-01")).rejects.toThrow(DbError);
     await expect(store.findQuestion("t", "2026-01-01")).rejects.toThrow(/bad \(42\)/);
   });
+  it("bulk-inserts forecasts into ai_forecasts and returns their ids", async () => {
+    const calls: [string, unknown[]][] = [];
+    const db = {
+      from: (table: string) => (
+        calls.push(["from", [table]]),
+        {
+          insert: (rows: unknown) => (
+            calls.push(["insert", [rows]]),
+            {
+              select: async (cols: string) => (
+                calls.push(["select", [cols]]),
+                { data: [{ id: "f1" }, { id: "f2" }], error: null }
+              ),
+            }
+          ),
+        }
+      ),
+    };
+    const rows = [{ id: "f1" }, { id: "f2" }] as never;
+    expect(await supabaseRunStore(db as never).insertForecasts(rows)).toEqual([
+      { id: "f1" },
+      { id: "f2" },
+    ]);
+    expect(calls).toEqual([
+      ["from", ["ai_forecasts"]],
+      ["insert", [rows]],
+      ["select", ["id"]],
+    ]);
+  });
+
+  it("turns a forecast insert error into DbError", async () => {
+    const db = {
+      from: () => ({
+        insert: () => ({
+          select: async () => ({ data: null, error: { message: "nope", code: "23514" } }),
+        }),
+      }),
+    };
+    await expect(supabaseRunStore(db as never).insertForecasts([])).rejects.toThrow(
+      /Saving the forecasts failed: nope \(23514\)/,
+    );
+  });
+
   it("looks a question up by exact lower-cased title_key, never a LIKE pattern", async () => {
     const calls: [string, unknown[]][] = [];
     const chain: Record<string, unknown> = {};
