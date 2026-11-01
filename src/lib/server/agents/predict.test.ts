@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { describeEnsemble } from "./ensemble.ts";
 import { PERSONAS, resolveModel } from "./personas.ts";
 import type { Question } from "./prediction.ts";
 import {
@@ -6,6 +7,7 @@ import {
   PredictionError,
   TIMEOUT_MS,
   predict,
+  predictEnsemble,
   type CallLog,
   type ChatClient,
 } from "./predict.ts";
@@ -188,5 +190,131 @@ describe("predict (live, mocked client)", () => {
     );
     expect(create).toHaveBeenCalledTimes(2);
     expect(err).toBeInstanceOf(PredictionError);
+  });
+});
+
+describe("predictEnsemble (mocked client)", () => {
+  const usage = (cost?: number) => ({
+    prompt_tokens: 10,
+    completion_tokens: 5,
+    ...(cost === undefined ? {} : { cost }),
+  });
+  const content = (p: number, reasoning = `r${p}`) => JSON.stringify({ probability: p, reasoning });
+  const ok = (p: number, cost?: number) => response(content(p), { usage: usage(cost) });
+
+  it("N=3: three identical calls, caps, logs, summed usage, representative", async () => {
+    const { client, create } = makeClient(ok(0.42, 0.001), ok(0.56, 0.002), ok(0.49, 0.003));
+    const logger = vi.fn();
+    const r = await predictEnsemble(question, "skeptic", {
+      env,
+      client,
+      logger,
+      samples: 3,
+      evidence: "same dossier",
+    });
+    expect(create).toHaveBeenCalledTimes(3);
+    const calls = create.mock.calls;
+    for (const [body, options] of calls) {
+      expect(body.max_tokens).toBe(MAX_TOKENS);
+      expect(options.timeout).toBe(TIMEOUT_MS);
+      expect(body.messages).toEqual(calls[0][0].messages);
+      expect(JSON.stringify(body.messages)).toContain("same dossier");
+    }
+    const samples = logger.mock.calls.map((c) => (c[0] as CallLog).sample).sort();
+    expect(samples).toEqual([0, 1, 2]);
+    expect(r.probability).toBe(0.49);
+    expect(r.usage.inputTokens).toBe(30);
+    expect(r.usage.outputTokens).toBe(15);
+    expect(r.usage.costUsd).toBeCloseTo(0.006, 10);
+    expect(r.latencyMs).toBe(Math.max(...r.samples.map((s) => s.latencyMs)));
+    expect(r.samples.map((s) => s.sampleIndex)).toEqual([0, 1, 2]);
+    expect(r.samples.map((s) => s.sampleIndex)).toContain(r.representativeSample);
+    expect(r.reasoning).toBe(r.samples[r.representativeSample].reasoning);
+    expect(r.reasoning).toBe("r0.49");
+    expect(r.fake).toBe(false);
+  });
+
+  it("cost is null if any sample cost unknown", async () => {
+    const { client } = makeClient(ok(0.4, 0.001), ok(0.5), ok(0.6, 0.001));
+    const r = await predictEnsemble(question, "skeptic", {
+      env,
+      client,
+      logger: vi.fn(),
+      samples: 3,
+    });
+    expect(r.usage.costUsd).toBeNull();
+  });
+
+  it("one sample erroring: median of the 2 good ones", async () => {
+    const { client } = makeClient(ok(0.4), new Error("boom"), ok(0.6));
+    const r = await predictEnsemble(question, "skeptic", {
+      env,
+      client,
+      logger: vi.fn(),
+      samples: 3,
+    });
+    expect(r.samples).toHaveLength(2);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0]).toContain("boom");
+    expect(r.probability).toBeCloseTo(0.5, 10);
+    expect(describeEnsemble(r)).toContain("median of 2 of 3");
+  });
+
+  it("one sample invalid twice is tolerated", async () => {
+    // Calls go out as samples 0,1,2 first attempts; only sample 1 retries (call 4).
+    const { client, create } = makeClient(ok(0.4), response("bad"), ok(0.6), response("bad again"));
+    const r = await predictEnsemble(question, "skeptic", {
+      env,
+      client,
+      logger: vi.fn(),
+      samples: 3,
+    });
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(r.samples).toHaveLength(2);
+    expect(r.failures).toHaveLength(1);
+    expect(r.probability).toBeCloseTo(0.5, 10);
+  });
+
+  it("two of three failing throws PredictionError mentioning '1 of 3'", async () => {
+    const { client } = makeClient(ok(0.4), new Error("a"), new Error("b"));
+    const err = await predictEnsemble(question, "skeptic", {
+      env,
+      client,
+      logger: vi.fn(),
+      samples: 3,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(PredictionError);
+    expect(err.message).toContain("1 of 3");
+  });
+
+  it("N=1 matches predict() and describes as 1 run", async () => {
+    const a = makeClient(ok(0.7, 0.001));
+    const b = makeClient(ok(0.7, 0.001));
+    const single = await predict(question, "skeptic", { env, client: a.client, logger: vi.fn() });
+    const ens = await predictEnsemble(question, "skeptic", {
+      env,
+      client: b.client,
+      logger: vi.fn(),
+      samples: 1,
+    });
+    expect(b.create).toHaveBeenCalledTimes(1);
+    expect(ens.probability).toBe(single.probability);
+    expect(ens.reasoning).toBe(single.reasoning);
+    expect(ens.model).toBe(single.model);
+    expect(describeEnsemble(ens)).toBe("1 run");
+  });
+
+  it("fake mode makes no client calls and returns fake: true", async () => {
+    const create = vi.fn().mockRejectedValue(new Error("must not be called"));
+    const client = { chat: { completions: { create } } } as unknown as ChatClient;
+    const r = await predictEnsemble(question, "skeptic", {
+      env: { AGENTS_FAKE: "1", OPENROUTER_API_KEY: API_KEY },
+      client,
+      logger: vi.fn(),
+      samples: 3,
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(r.fake).toBe(true);
+    expect(r.samples).toHaveLength(3);
   });
 });

@@ -274,3 +274,28 @@ describe("stripDelimiters", () => {
     }
   });
 });
+
+describe("fakePrediction sample jitter", () => {
+  it("sample 0 equals the default", () => {
+    for (const id of PERSONA_IDS) {
+      expect(fakePrediction(question, id, 0)).toEqual(fakePrediction(question, id));
+    }
+  });
+  it("samples 1..4 are deterministic, near sample 0 and within bounds", () => {
+    for (const id of PERSONA_IDS) {
+      const base = fakePrediction(question, id).probability;
+      for (let i = 1; i <= 4; i++) {
+        const p = fakePrediction(question, id, i).probability;
+        expect(fakePrediction(question, id, i).probability).toBe(p);
+        expect(Math.abs(p - base)).toBeLessThanOrEqual(0.06 + 1e-9);
+        expect(p).toBeGreaterThanOrEqual(0.03);
+        expect(p).toBeLessThanOrEqual(0.97);
+      }
+    }
+  });
+  it("at least one sample differs from sample 0", () => {
+    const base = fakePrediction(question, "stats-nerd").probability;
+    const others = [1, 2, 3, 4].map((i) => fakePrediction(question, "stats-nerd", i).probability);
+    expect(others.some((p) => p !== base)).toBe(true);
+  });
+});

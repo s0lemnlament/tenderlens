@@ -8,6 +8,15 @@ import type {
   ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
+import {
+  combineSamples,
+  DEFAULT_METHOD,
+  MAX_SAMPLES,
+  minSuccesses,
+  type AggregationMethod,
+  type EnsembleResult,
+  type SampleResult,
+} from "./ensemble.ts";
 import { PERSONAS, resolveModel, type PersonaId } from "./personas.ts";
 import {
   buildMessages,
@@ -75,6 +84,8 @@ export interface CallLog {
   /** Web searches made in this call (researcher only), when the provider reports them. */
   searches?: number;
   model: string;
+  /** Sample index within an ensemble run; absent for single forecasts. */
+  sample?: number;
   attempt: number;
   status: "ok" | "invalid" | "error";
   latencyMs: number;
@@ -91,7 +102,9 @@ export type Logger = (entry: CallLog) => void;
 export const consoleLogger: Logger = (e) => {
   const cost = e.costUsd === null ? "unknown" : `$${e.costUsd.toFixed(6)}`;
   console.error(
-    `[agent] ${e.persona} model=${e.model} attempt=${e.attempt} status=${e.status} ` +
+    `[agent] ${e.persona} model=${e.model}` +
+      (e.sample !== undefined ? ` sample=${e.sample}` : "") +
+      ` attempt=${e.attempt} status=${e.status} ` +
       `tokens=${e.inputTokens}/${e.outputTokens} cost=${cost} latency=${e.latencyMs}ms` +
       (e.searches !== undefined ? ` searches=${e.searches}` : "") +
       (e.finishReason ? ` finish=${e.finishReason}` : "") +
@@ -119,6 +132,8 @@ export interface PredictDeps {
   now?: Date;
   /** Research dossier for the question (empty until web search exists). */
   evidence?: string;
+  /** Sample index within an ensemble run; tags log lines and varies fake output. */
+  sampleIndex?: number;
 }
 
 export async function predict(
@@ -127,11 +142,13 @@ export async function predict(
   deps: PredictDeps,
 ): Promise<PredictionResult> {
   const persona = PERSONAS[personaId];
-  const logger = deps.logger ?? consoleLogger;
+  const sample = deps.sampleIndex;
+  const baseLogger = deps.logger ?? consoleLogger;
+  const logger: Logger = (entry) => baseLogger(sample === undefined ? entry : { ...entry, sample });
 
   if (isFakeMode(deps.env)) {
     return {
-      ...fakePrediction(question, personaId),
+      ...fakePrediction(question, personaId, sample ?? 0),
       personaId,
       model: "fake",
       fake: true,
@@ -224,4 +241,45 @@ export async function predict(
   throw new PredictionError(
     `${persona.name} (${model}) returned invalid output after ${MAX_ATTEMPTS} attempts: ${lastReason}`,
   );
+}
+
+export interface EnsembleDeps extends Omit<PredictDeps, "sampleIndex"> {
+  /** Samples to run, from resolveSamples() or --samples. */
+  samples: number;
+  method?: AggregationMethod;
+}
+
+/**
+ * Runs `samples` independent forecasts in parallel on the same question and evidence and combines
+ * them. Each sample keeps predict()'s token cap, timeout, retry and logging. Fails unless a
+ * majority of samples succeed.
+ */
+export async function predictEnsemble(
+  question: Question,
+  personaId: PersonaId,
+  deps: EnsembleDeps,
+): Promise<EnsembleResult> {
+  const { samples: n, method = DEFAULT_METHOD, ...predictDeps } = deps;
+  // Callers validate with parseSamples(); this guard keeps a direct caller from fanning out.
+  if (!Number.isInteger(n) || n < 1 || n > MAX_SAMPLES) {
+    throw new PredictionError(`samples must be a whole number from 1 to ${MAX_SAMPLES}`);
+  }
+  const settled = await Promise.allSettled(
+    Array.from({ length: n }, (_, i) =>
+      // N=1 is the old single forecast, so its log lines carry no sample index.
+      predict(question, personaId, { ...predictDeps, sampleIndex: n === 1 ? undefined : i }),
+    ),
+  );
+  const ok: SampleResult[] = [];
+  const failures: string[] = [];
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") ok.push({ ...r.value, sampleIndex: i });
+    else failures.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+  });
+  if (ok.length < minSuccesses(n)) {
+    throw new PredictionError(
+      `${PERSONAS[personaId].name}: only ${ok.length} of ${n} samples succeeded: ${failures.join("; ")}`,
+    );
+  }
+  return combineSamples(personaId, ok, failures, n, method);
 }

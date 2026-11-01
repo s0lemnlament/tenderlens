@@ -152,14 +152,35 @@ const FAKE_BIAS: Record<PersonaId, number> = {
   skeptic: -0.2,
 };
 
-/** Deterministic fake prediction: same question and persona always give the same result. */
-export function fakePrediction(question: Question, personaId: PersonaId): Prediction {
+/** Fake samples after the first drift by at most this much, so fake ensembles show a spread. */
+const FAKE_SAMPLE_JITTER = 0.05;
+
+/**
+ * Deterministic fake prediction: same question, persona and sample index always give the same
+ * result. Sample 0 is the original single fake forecast.
+ */
+export function fakePrediction(
+  question: Question,
+  personaId: PersonaId,
+  sampleIndex = 0,
+): Prediction {
   const hash = createHash("sha256")
     .update(`${question.title}\n${question.resolutionCriteria}\n${question.deadline}\n${personaId}`)
     .digest();
   const base = 0.2 + (hash.readUInt16BE(0) / 0xffff) * 0.6; // 0.2..0.8
+  const jitter =
+    sampleIndex === 0
+      ? 0
+      : ((createHash("sha256")
+          .update(`${hash.toString("hex")}\n${sampleIndex}`)
+          .digest()
+          .readUInt16BE(0) /
+          0xffff) *
+          2 -
+          1) *
+        FAKE_SAMPLE_JITTER;
   const probability =
-    Math.round(Math.min(0.97, Math.max(0.03, base + FAKE_BIAS[personaId])) * 100) / 100;
+    Math.round(Math.min(0.97, Math.max(0.03, base + FAKE_BIAS[personaId] + jitter)) * 100) / 100;
   return {
     probability,
     reasoning: `[FAKE] Deterministic placeholder from ${personaId} for development. No model was called.`,
